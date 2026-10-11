@@ -1,0 +1,495 @@
+/* ============================================================================
+   气泡渲染 · 统一视觉语言（2026-09-12 / 1.1.0）
+   规格书：preview/design/index.html
+   token：圆角 10 · 尾巴角 3 · 发丝线 1px · 强调条 2px · 音效刻度 3px
+   元素：旁白 / 对白 / 内心话 / 信息便签 / 音效 —— 五种元素同框、一眼可辨
+
+   两点与规格书的刻意差异（勿"改回去"）：
+   1. 所有选择器都收在 .cb-root 作用域内。规格书里的 .fx / .info-card 是无前缀的，
+      直接放进酒馆页面会与其它扩展撞名（本面板自己就已全局占用 .dc-card 这类名字）。
+   2. 不用 color-mix()/相对颜色等新语法，一律用 hsl(H S L / A) 与 rgba() 字面量 ——
+      手机端浏览器内核差异大，这些老语法（Chrome 65+）才靠得住。
+   ============================================================================ */
+
+.cb-root {
+  /* ---------- 基础 token（深色为默认） ---------- */
+  --n-ink: #ffffff;          /* 主文字：无色偏纯白 */
+  --n-ink-2: #adadad;        /* 次级文字：内心话 / 旁白 / 便签标题与落款统一变灰，无色彩倾向 */
+  --n-ink-3: #adadad;        /* 三级文字：与内心话变灰同级 */
+  --n-sys: #adadad;          /* 系统声部：按内心话变灰同色处理 */
+  --n-hair: rgba(255, 255, 255, 0.10);  /* 发丝线 */
+  --n-bar-c: rgba(255, 255, 255, 0.55); /* 旁白定位条 */
+  --n-sys-wash: rgba(255, 255, 255, 0.05); /* 便签底 */
+  --n-plate: rgba(255, 255, 255, 0.055);
+  --n-page: #17181b;
+  --n-r: 10px;               /* 圆角总控：气泡 / 头像 / 便签共用（面板滑条驱动） */
+  --n-r-tail: min(3px, var(--n-r));     /* 尾巴角 */
+  --n-bar: 2px;              /* 强调条宽度 */
+
+  /* ---------- 说话人颜色 ----------
+     1.1.1 起回到原方案：颜色由 JS 按"面板自定义色 → 名字哈希 8 色盘"算成 HEX 内联，
+     样式表不再参与取色（所以这里没有 --ch/--cs/--cl 了）。 */
+
+  /* ---------- 面板滑条驱动的量（键名不变，仅前缀由 --dc- 改为 --cb-） ---------- */
+  --cb-font-dialogue: 16px;
+  --cb-font-narration: 14px;
+  --cb-font-fx: 15px;        /* 音效基准；2 级 ×1.1333、3 级 ×1.2667 → 正好 15/17/19 */
+  --cb-font-info: 16px;
+  --cb-weight-dialogue: normal;
+  --cb-weight-narration: normal;
+  --cb-weight-fx: 700;
+  --cb-weight-info: 700;
+  --cb-color-dialogue: var(--n-ink);
+  --cb-color-thought: var(--n-ink-2);
+  --cb-color-narration: var(--n-ink-2);
+  --cb-color-fx: var(--n-ink-2);
+  --cb-color-info: var(--n-ink);
+  --cb-narration-align: left;
+
+  display: block !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+  font-size: var(--cb-font-dialogue) !important;
+  line-height: 1.6 !important;
+  color: var(--cb-color-dialogue) !important;
+  margin: 10px 0 !important;
+}
+
+/* 浅色主题：token 整体反转（由面板按钮手动切换，给 .cb-root 挂 .cb-theme-light） */
+.cb-root.cb-theme-light {
+  --n-ink: #111111;
+  --n-ink-2: #666666;
+  --n-ink-3: #666666;
+  --n-sys: #666666;
+  --n-hair: rgba(0, 0, 0, 0.12);
+  --n-bar-c: rgba(0, 0, 0, 0.55);
+  --n-sys-wash: rgba(0, 0, 0, 0.05);
+  --n-plate: rgba(0, 0, 0, 0.04);
+  --n-page: #fafbfc;
+}
+
+/* ============================ 旁白 ============================ */
+/* 左侧 2.5px→2px 定位条常驻：任何对齐模式下都不许去掉（与便签的重音条同源） */
+.cb-root .cb-narration {
+  color: var(--cb-color-narration) !important;
+  font-size: var(--cb-font-narration) !important;
+  font-weight: var(--cb-weight-narration, normal) !important;
+  line-height: 1.75 !important;
+  padding: 2px 0 2px 14px !important;
+  margin: 16px 0 !important;
+  border-left: var(--n-bar) solid var(--n-bar-c) !important;
+  word-break: break-word !important;
+  text-align: var(--cb-narration-align, left) !important;
+}
+
+.cb-root .cb-narration.cb-indent {
+  text-indent: 2em !important;
+}
+
+/* ============================ 分隔线 ============================ */
+.cb-root .cb-divider {
+  display: block !important;
+  border: none !important;
+  border-top: 1px solid var(--n-hair) !important;
+  margin: 16px 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  height: 0 !important;
+}
+
+/* ====================== 对白 / 内心话 ====================== */
+.cb-root .cb-msg {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 10px !important;
+  margin: 16px 0 !important;
+  background: transparent !important;
+}
+.cb-root .cb-right {
+  flex-direction: row-reverse !important;
+}
+
+/* 头像：图片与"首字"占位共用同一个盒（规格书如此），圆角跟总控走。尺寸沿用原来的 44px */
+.cb-root .cb-avatar-wrap {
+  flex: 0 0 44px !important;
+  width: 44px !important;
+  height: 44px !important;
+  margin-top: 2px !important;
+}
+.cb-root .cb-avatar {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: var(--n-r) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;   /* 底色由 JS 内联给出（8 色盘/自定义色），白字沿用原方案 */
+  user-select: none !important;
+  transition: border-radius 0.15s ease !important;
+}
+.cb-root .cb-avatar img,
+.cb-root .cb-avatar > img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+}
+
+.cb-root .cb-body {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+  /* 关键：纵向 flex 容器默认 align-items: stretch，会把子项（气泡）横向拉满整行，
+     于是"角色的气泡长度是固定的"。改成 flex-start 后气泡按内容收缩（右侧同样是收缩）。
+     设计稿里漏了这一条，照抄会把左侧气泡拉满 —— 勿删。 */
+  align-items: flex-start !important;
+}
+.cb-root .cb-right .cb-body {
+  align-items: flex-end !important;
+}
+
+/* 抬头行：昵称 + 情绪胶囊 */
+.cb-root .cb-head {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin-bottom: 1px !important;
+  padding-left: 2px !important;
+}
+.cb-root .cb-right .cb-head {
+  flex-direction: row-reverse !important;
+  padding: 0 2px 0 0 !important;
+}
+
+/* 昵称：第 1 字大号染色、第 3 字小号染色，其余中性（沿用原方案，颜色由 JS 内联给出） */
+.cb-root .cb-name {
+  display: inline-flex !important;
+  align-items: baseline !important;
+  letter-spacing: 0.5px !important;
+}
+.cb-root .cb-name .ch {
+  font-size: 19px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+}
+.cb-root .cb-name .cs {
+  font-size: 15px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+}
+.cb-root .cb-name .cn {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  color: var(--n-ink) !important;
+}
+
+/* 情绪标签：颜色只活在 5px 圆点里，胶囊本身中性（深浅主题都清晰）
+   用块居中而非基线对齐：基线位置因平台字体而异（手机端尤为明显） */
+.cb-root .cb-mood {
+  display: inline-flex !important;
+  align-items: center !important;
+  align-self: center !important;
+  gap: 5px !important;
+  padding: 3px 8px 3px 6px !important;
+  border-radius: 999px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  letter-spacing: 0.2px !important;
+  box-sizing: border-box !important;
+  color: var(--n-ink-2) !important;
+  background: var(--n-hair) !important;
+  border: 1px solid var(--n-hair) !important;
+}
+.cb-root .cb-mood::before {
+  content: "" !important;
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 50% !important;
+  flex: 0 0 auto !important;
+  background: hsl(var(--mh, 210) var(--ms, 8%) 62%) !important;
+}
+
+/* 气泡：说出口的话有尾巴角；心里话没有尾巴角、更淡、斜体、角上外挂图标。
+   底色与描边由 JS 内联给出（hex2rgba：底色=浓度，描边=浓度×2.4），这里只管形状与排版。 */
+.cb-root .cb-bubble {
+  display: inline-block !important;
+  position: relative !important;
+  max-width: 88% !important;
+  padding: 8px 14px !important;
+  font-size: var(--cb-font-dialogue, 16px) !important;
+  font-weight: var(--cb-weight-dialogue, normal) !important;
+  color: var(--cb-color-dialogue) !important;
+  line-height: 1.6 !important;
+  word-break: break-word !important;
+  border-radius: var(--n-r) !important;
+  transition: background-color 0.15s ease !important;
+}
+.cb-root .cb-left .cb-bubble {
+  border-top-left-radius: var(--n-r-tail) !important;
+}
+.cb-root .cb-right .cb-bubble {
+  border-top-right-radius: var(--n-r-tail) !important;
+  align-self: flex-end !important;
+}
+.cb-root .cb-thought {
+  font-style: italic !important;
+  color: var(--cb-color-thought, var(--n-ink-2)) !important;
+}
+/* 方案一：独立徽章底托款（Capsule Badge Plate）
+   图标外挂于气泡拐角：左消息挂右下角、右消息挂左下角 —— 正好是尾巴角的对角。
+   采用 var(--n-page, #17181b) 实体底切断虚线穿透，外带发丝边框与微光晕，图标加粗且使用说话人主色。 */
+.cb-root .cb-thought .cb-badge-plate {
+  position: absolute !important;
+  bottom: -10px !important;
+  right: -9px !important;
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: 1.3px solid var(--n-hair) !important;
+  box-shadow: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 2 !important;
+  box-sizing: border-box !important;
+}
+.cb-root .cb-right .cb-thought .cb-badge-plate {
+  right: auto !important;
+  left: -9px !important;
+}
+.cb-root .cb-thought .cb-badge-plate .cb-ic {
+  position: static !important;
+  width: 13.5px !important;
+  height: 13.5px !important;
+  stroke-width: 1.3px !important;
+  display: block !important;
+  flex: 0 0 auto !important;
+}
+.cb-root .cb-thought .cb-badge-plate-glow {
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: 50% !important;
+  pointer-events: none !important;
+}
+.cb-root.cb-theme-light .cb-thought .cb-badge-plate {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* 兼容直接挂 cb-ic 的旧场景 */
+.cb-root .cb-thought > .cb-ic {
+  position: absolute !important;
+  bottom: -8px !important;
+  right: -8px !important;
+  color: var(--n-ink-2) !important;
+}
+.cb-root .cb-right .cb-thought > .cb-ic {
+  right: auto !important;
+  left: -8px !important;
+}
+.cb-root .cb-ic {
+  width: 18px !important;
+  height: 18px !important;
+  flex: 0 0 auto !important;
+  display: inline-block !important;
+}
+
+/* ============================ 音效 ============================ */
+/* 纯 CSS 刻度线 + 渐变底（旧版的 SVG 闭合外框已废弃：那套按 offsetWidth/offsetHeight
+   实时重算路径的机制连带整块删除）。短刻度线是"开场声明"，永远在文字前面。 */
+.cb-root .fx {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 18px 0 !important;
+}
+.cb-root .fx.al-left {
+  justify-content: flex-start !important;
+}
+.cb-root .fx.al-center {
+  justify-content: center !important;
+}
+.cb-root .fx.al-right {
+  justify-content: flex-end !important;
+}
+/* 内边距必须为 0：渐变从 .grp 盒子边缘起笔，留了内边距就会超出定位线 */
+.cb-root .fx .grp {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 0 !important;
+  background: linear-gradient(to right, var(--wash) 0, transparent 66%) !important;
+}
+.cb-root .fx.al-center .grp {
+  background: linear-gradient(to right, var(--wash) 0, transparent 38%, transparent 62%, var(--wash) 100%) !important;
+}
+.cb-root .fx .mark {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  align-self: stretch !important;
+}
+.cb-root .fx .bar {
+  width: 3px !important;
+  align-self: stretch !important;
+  border-radius: 1.5px !important;
+  background: var(--wc) !important;
+}
+.cb-root .fx .wave {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  height: 17px !important;
+}
+.cb-root .fx .wave.rev {
+  flex-direction: row-reverse !important;   /* 右尺 = 左尺的镜像 */
+}
+.cb-root .fx .wave i {
+  width: 3px !important;
+  border-radius: 1.5px !important;
+  background: var(--wc) !important;
+}
+.cb-root .fx .wave i:nth-child(1) { height: 5px !important; }
+.cb-root .fx .wave i:nth-child(2) { height: 10px !important; }
+.cb-root .fx .wave i:nth-child(3) { height: 7px !important; }
+.cb-root .fx .wave i:nth-child(4) { height: 13px !important; }
+/* 对齐到左/右时去掉后面那侧刻度：刻度是开场声明，收尾不需要 */
+.cb-root .fx.al-left .mark.r,
+.cb-root .fx.al-right .mark.r {
+  display: none !important;
+}
+.cb-root .fx .txt {
+  font-size: var(--cb-font-fx, 15px) !important;
+  font-weight: var(--cb-weight-fx, 700) !important;
+  line-height: 1.5 !important;
+  color: var(--cb-color-fx) !important;
+  letter-spacing: 0.4px !important;
+  min-width: 0 !important;
+  /* 音效文字**固定居中**：面板里的「音效信息对齐」只改外框位置（al-left/center/right），
+     作用在盒内文本上会让同一段话在三种排版下观感不一致，所以这里不再跟随设置。 */
+  text-align: center !important;
+  word-break: break-word !important;
+  white-space: pre-wrap !important;
+}
+
+/* 全角感叹号/问号（！/？）视觉重心补偿：向右平移 5px。
+   固定居中之后这一步反而更重要 —— 全角标点自带右侧留白，不补会看着偏左。**勿移除**。 */
+.cb-root .fx .txt.cb-cjk-shift {
+  transform: translate(5px, -0.5px) !important;
+}
+
+/* 三级体量：以滑条值为基准自动放大（勿写死 px，倍率对应规格书的 15/17/19px）
+   1 级 = 基准，2 级 ×1.1333，3 级 ×1.2667 */
+.cb-root .fx.lv2 .txt {
+  font-size: calc(var(--cb-font-fx, 15px) * 1.1333) !important;
+}
+.cb-root .fx.lv3 .txt {
+  font-size: calc(var(--cb-font-fx, 15px) * 1.2667) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.8px !important;
+}
+.cb-root .fx.lv2 .wave {
+  transform: scaleY(1.3) !important;
+}
+.cb-root .fx.lv3 .wave {
+  transform: scaleY(1.6) !important;
+}
+
+/* 等级配色：中性灰 → 灰黄 → 亮红（深色） */
+.cb-root .fx.lv1 {
+  --wc: #8b939c;
+  --wash: rgba(139, 147, 156, 0.11);
+}
+.cb-root .fx.lv2 {
+  --wc: #c9b06a;
+  --wash: rgba(201, 176, 106, 0.12);
+}
+.cb-root .fx.lv3 {
+  --wc: #ff4b4b;
+  --wash: rgba(255, 75, 75, 0.13);
+}
+/* 等级配色（浅色：压暗，否则在浅底上发白） */
+.cb-root.cb-theme-light .fx.lv1 {
+  --wc: #767d86;
+  --wash: rgba(118, 125, 134, 0.09);
+}
+.cb-root.cb-theme-light .fx.lv2 {
+  --wc: #9a8330;
+  --wash: rgba(154, 131, 48, 0.10);
+}
+.cb-root.cb-theme-light .fx.lv3 {
+  --wc: #e02b2b;
+  --wash: rgba(224, 43, 43, 0.11);
+}
+.cb-root.cb-theme-light .fx.lv2 .txt,
+.cb-root.cb-theme-light .fx.lv3 .txt {
+  color: var(--n-ink) !important;
+}
+
+/* ========================= 信息便签 ========================= */
+/* 系统声部的卡片：发丝线实线 + 左侧 2px 强调条 + 半透明底（旧版的"大虚线 + 永久居中"
+   已废止 —— 便签本来就没有 SVG，当年是跟着音效的旧约束被一起焊住的，理由已随纯 CSS 消失） */
+.cb-root .info-card {
+  display: flex !important;
+  flex-direction: column !important;
+  width: fit-content !important;
+  max-width: 92% !important;
+  margin: 16px 0 !important;
+  padding: 9px 15px 11px !important;
+  box-sizing: border-box !important;
+  border: 1px solid var(--n-hair) !important;
+  border-left: var(--n-bar) solid var(--n-sys) !important;
+  border-radius: var(--n-r) !important;
+  background: var(--n-sys-wash) !important;
+  user-select: none !important;
+}
+/* 便签跟排版走；左侧强调条保持在卡片左边不动（它和旁白定位条同源，属旁白家族，不参与左右镜像） */
+.cb-root .info-card.al-center {
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+.cb-root .info-card.al-right {
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
+.cb-root .info-head {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin-bottom: 6px !important;
+  font-size: calc(var(--cb-font-info, 16px) / 1.2667) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.6px !important;
+  color: var(--n-ink-2) !important;
+}
+.cb-root .info-head .cb-ic {
+  width: 1.25em !important;
+  height: 1.25em !important;
+  flex: 0 0 auto !important;
+}
+.cb-root .info-body {
+  font-size: var(--cb-font-info, 16px) !important;
+  font-weight: var(--cb-weight-info, 700) !important;
+  line-height: 1.6 !important;
+  color: var(--cb-color-info) !important;
+  letter-spacing: 0.3px !important;
+  word-break: break-word !important;
+  white-space: pre-wrap !important;
+  /* 便签正文与音效一致：**固定居中**，面板设置只改外框位置（与 .fx 同理） */
+  text-align: center !important;
+}
+.cb-root .info-foot {
+  margin-top: 8px !important;
+  text-align: right !important;
+  font-size: calc(var(--cb-font-info, 16px) / 1.2667) !important;
+  letter-spacing: 0.4px !important;
+  color: var(--n-ink-2) !important;
+}

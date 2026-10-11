@@ -1,0 +1,1723 @@
+(function () {
+  'use strict';
+
+  function getMainWindow() {
+    try {
+      if (window.parent && window.parent !== window && window.parent.document) {
+        return window.parent;
+      }
+    } catch (e) {}
+    return window;
+  }
+
+  var mainWin = getMainWindow();
+  var doc = mainWin.document;
+
+  var DB_NAME = 'SimpleBubbleDialogue';
+  var DB_VERSION = 1;
+  var ST_AV = 'avatars';
+  var ST_CF = 'config';
+
+  var dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function (resolve, reject) {
+      var req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = function (e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains(ST_AV)) {
+          db.createObjectStore(ST_AV, { keyPath: 'alias' });
+        }
+        if (!db.objectStoreNames.contains(ST_CF)) {
+          db.createObjectStore(ST_CF, { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = function (e) {
+        var db = e.target.result;
+        // 连接被浏览器强制关闭（如另一个标签页升级数据库）时，下次调用重新打开
+        db.onclose = function () { dbPromise = null; };
+        db.onversionchange = function () { try { db.close(); } catch (err) {} dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = function (e) { dbPromise = null; reject(e.target.error); };
+      req.onblocked = function () { dbPromise = null; };
+    });
+    return dbPromise;
+  }
+
+  function syncMetaCache() {
+    getAllAvatars().then(function (avatars) {
+      var metaMap = {};
+      (avatars || []).forEach(function (it) {
+        metaMap[it.alias] = {
+          alias: it.alias,
+          displayName: it.displayName || it.alias,
+          isUser: !!it.isUser,
+          color: it.color || '#60a5fa'
+        };
+      });
+      try {
+        localStorage.setItem('dc_avatars_meta', JSON.stringify(metaMap));
+        if (mainWin && mainWin.localStorage) {
+          mainWin.localStorage.setItem('dc_avatars_meta', JSON.stringify(metaMap));
+        }
+      } catch (e) {}
+    });
+  }
+
+  function syncConfigCache(key, value) {
+    try {
+      var curr = {};
+      try { curr = JSON.parse(localStorage.getItem('dc_config_meta') || '{}'); } catch (e) {}
+      curr[key] = value;
+      localStorage.setItem('dc_config_meta', JSON.stringify(curr));
+      if (mainWin && mainWin.localStorage) {
+        mainWin.localStorage.setItem('dc_config_meta', JSON.stringify(curr));
+      }
+    } catch (e) {}
+  }
+
+  var currentThemeMode = 'dark';
+  var THEME_MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  var THEME_SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+
+  function updateThemeBtnUI(mode) {
+    currentThemeMode = (mode === 'light' ? 'light' : 'dark');
+    var btn = doc.getElementById('dc-theme-btn');
+    if (btn) {
+      if (currentThemeMode === 'light') {
+        btn.innerHTML = THEME_SUN_SVG;
+        btn.title = '当前：浅色主题（点击切换为深色）';
+      } else {
+        btn.innerHTML = THEME_MOON_SVG;
+        btn.title = '当前：深色主题（点击切换为浅色）';
+      }
+    }
+  }
+
+  function getAllAvatars() {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction([ST_AV], 'readonly');
+        var store = tx.objectStore(ST_AV);
+        var req = store.getAll();
+        req.onsuccess = function () {
+          var res = req.result || [];
+          resolve(res);
+        };
+        req.onerror = function () { resolve([]); };
+      });
+    });
+  }
+
+  function saveAvatarData(data) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([ST_AV], 'readwrite');
+        var store = tx.objectStore(ST_AV);
+        var record = {
+          alias: data.alias.trim().toLowerCase(),
+          displayName: data.displayName || data.alias,
+          isUser: !!data.isUser,
+          color: data.color || '#60a5fa',
+          hsl: data.hsl || { h: 210, s: 80, l: 60 },
+          imageBlob: data.imageBlob || null,
+          fileSize: data.imageBlob ? data.imageBlob.size : 0,
+          updatedAt: Date.now()
+        };
+        var req = store.put(record);
+        req.onsuccess = function () {
+          syncMetaCache();
+          resolve();
+        };
+        req.onerror = function (e) { reject(e); };
+      });
+    });
+  }
+
+  function deleteAvatar(alias) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([ST_AV], 'readwrite');
+        var store = tx.objectStore(ST_AV);
+        var req = store.delete(alias.trim().toLowerCase());
+        req.onsuccess = function () {
+          syncMetaCache();
+          resolve();
+        };
+        req.onerror = function (e) { reject(e); };
+      });
+    });
+  }
+
+  function getConfigVal(key, fallback) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction([ST_CF], 'readonly');
+        var store = tx.objectStore(ST_CF);
+        var req = store.get(key);
+        req.onsuccess = function () {
+          var val = (req.result && req.result.value !== undefined ? req.result.value : fallback);
+          resolve(val);
+        };
+        req.onerror = function () { resolve(fallback); };
+      });
+    });
+  }
+
+  /**
+   * 视觉默认值迁移（按版本号递进，只迁「还停在旧默认值上」的量；**用户自己调过的一律不动**，
+   * 迁完写回标记位，之后不再重复）。
+   *   v1（1.1.0 统一视觉语言）：圆角百分比→px、四组明度、旁白/音效字号、浓度 0.05→0.11
+   *   v2（1.1.1 气泡颜色回归）：气泡颜色改回 HEX 鲜艳色系，浓度也跟着回到 0.11→0.05
+   */
+  function migrateVisualDefaults() {
+    var MIG_KEY = 'style_designRev';
+    var REV_V1 = 'unified-v1';
+    var REV_V2 = 'unified-v2';
+
+    // ---- v1：统一视觉语言的默认值 ----
+    var V1_FROM = {
+      style_avatarRadius: '50%',
+      style_bubbleOpacity: '0.05',
+      style_dialogueLightness: '100',
+      style_narrationLightness: '80',
+      style_fxLightness: '90',
+      style_narrationFontSize: '14.5',
+      style_fxFontSize: '16'
+    };
+    var V1_TO = {
+      style_avatarRadius: '10px',
+      style_bubbleOpacity: '0.11',
+      style_dialogueLightness: '93',
+      style_narrationLightness: '68',
+      style_fxLightness: '68',
+      style_narrationFontSize: '14',
+      style_fxFontSize: '15'
+    };
+    // ---- v2：浓度回到原来的 5%（只动"被 v1 自动改成 0.11、用户没再碰"的那一个值）----
+    var V2_FROM = { style_bubbleOpacity: '0.11' };
+    var V2_TO = { style_bubbleOpacity: '0.05' };
+
+    var runStep = function (from, to) {
+      var changed = false;
+      var chain = Promise.resolve();
+      Object.keys(from).forEach(function (k) {
+        chain = chain.then(function () {
+          return getConfigVal(k, null).then(function (cur) {
+            // 只在"等于该步的旧默认值"时迁移；null/其它值说明用户改过或没配过，交给新默认值兜底
+            if (cur !== null && String(cur) === from[k]) {
+              changed = true;
+              return setConfigVal(k, to[k]);
+            }
+            return null;
+          });
+        });
+      });
+      return chain.then(function () { return changed; });
+    };
+
+    return getConfigVal(MIG_KEY, '').then(function (rev) {
+      if (rev === REV_V2) return false;   // 已经迁到最新：不改任何东西
+      var changed = false;
+      var chain = Promise.resolve();
+      if (rev !== REV_V1) {
+        chain = chain.then(function () { return runStep(V1_FROM, V1_TO); }).then(function (c) { changed = changed || c; });
+      }
+      chain = chain.then(function () { return runStep(V2_FROM, V2_TO); }).then(function (c) { changed = changed || c; });
+      return chain.then(function () {
+        return setConfigVal(MIG_KEY, REV_V2).then(function () { return changed; });
+      });
+    }).catch(function (e) {
+      console.warn('[气泡系统] 视觉默认值迁移失败（不影响使用，可手动在面板里调）:', e);
+      return false;
+    });
+  }
+
+  function setConfigVal(key, value) {
+    syncConfigCache(key, value);
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([ST_CF], 'readwrite');
+        var store = tx.objectStore(ST_CF);
+        var req = store.put({ key: key, value: value, updatedAt: Date.now() });
+        req.onsuccess = function () { resolve(); };
+        req.onerror = function (e) { reject(e); };
+      });
+    }).catch(function (e) {
+      // 本地 localStorage 缓存已经写好，写库失败只记录日志，不让异常冒泡
+      console.warn('[气泡系统] 配置写入 IndexedDB 失败（本地缓存已生效）:', e);
+    });
+  }
+
+  function showToast(msg) {
+    try {
+      var t = (mainWin.toastr || (mainWin.SillyTavern && mainWin.SillyTavern.toastr));
+      if (t && typeof t.info === 'function') { t.info(msg); return; }
+    } catch (e) {}
+    try {
+      var box = doc.createElement('div');
+      box.textContent = msg;
+      box.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:10000002;background:rgba(30,31,34,0.95);color:#5865f2;padding:8px 18px;border-radius:20px;border:1px solid rgba(255,255,255,0.15);font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,0.6);backdrop-filter:blur(4px);pointer-events:none;';
+      doc.body.appendChild(box);
+      setTimeout(function () { box.remove(); }, 2000);
+    } catch (e) {}
+  }
+
+  function triggerRestyle(showTip) {
+    try { window.dispatchEvent(new CustomEvent('dc:restyle')); } catch (e) {}
+    try {
+      if (mainWin && mainWin !== window) mainWin.dispatchEvent(new CustomEvent('dc:restyle'));
+    } catch (e) {}
+    try {
+      var iframes = doc.querySelectorAll('iframe');
+      iframes.forEach(function (f) {
+        try {
+          if (f.contentWindow) f.contentWindow.dispatchEvent(new CustomEvent('dc:restyle'));
+        } catch (e) {}
+      });
+    } catch (e) {}
+    try {
+      localStorage.setItem('dc_restyle_trigger', String(Date.now()));
+    } catch (e) {}
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        var bc = new BroadcastChannel('dc_bubble_channel');
+        bc.postMessage('restyle');
+      }
+    } catch (e) {}
+
+    if (showTip) {
+      showToast('✨ 气泡消息与样式已应用刷新');
+    }
+  }
+
+  function hslToHex(h, s, l) {
+    l /= 100;
+    var a = s * Math.min(l, 1 - l) / 100;
+    var f = function (n) {
+      var k = (n + h / 30) % 12;
+      var color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+      return Math.round(255 * color).toString(16).padStart(2, '0');
+    };
+    return '#' + f(0) + f(8) + f(4);
+  }
+
+  function hexToHsl(hex) {
+    var clean = hex.replace('#', '').trim();
+    if (clean.length === 3) {
+      clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+    }
+    if (clean.length !== 6) return null;
+    var r = parseInt(clean.slice(0, 2), 16) / 255;
+    var g = parseInt(clean.slice(2, 4), 16) / 255;
+    var b = parseInt(clean.slice(4, 6), 16) / 255;
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return null;
+
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h, s, l = (max + min) / 2;
+
+    if (max === min) {
+      h = s = 0;
+    } else {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+        case g: h = (b - r) / d + 2; break;
+        case b: h = (r - g) / d + 4; break;
+      }
+      h /= 6;
+    }
+    return {
+      h: Math.round(h * 360),
+      s: Math.round(s * 100),
+      l: Math.round(l * 100)
+    };
+  }
+
+  // 面板内 HTML 拼接统一转义，防止角色名中的特殊字符（如 " < > &）破坏列表结构
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // 头像临时链接缓存（key = alias|updatedAt）：同一头像只创建一次链接，避免反复刷新列表时堆积内存
+  var gridBlobUrlCache = {};
+
+  // 拖拽裁剪的全局监听器只绑一次（绑在 document 上，不会随面板重建而消失）
+  var cropperEventsBound = false;
+
+  var cropState = {
+    img: null,
+    scale: 1,
+    minScale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    isDragging: false,
+    startX: 0,
+    startY: 0,
+    callback: null
+  };
+
+  var editCharState = {
+    isUserMode: false,
+    originalAlias: '',
+    imageBlob: null,
+    hsl: { h: 210, s: 80, l: 60 }
+  };
+
+  function injectUI() {
+    var existingWrap = doc.getElementById('dc-panel-root-wrap');
+    if (existingWrap) existingWrap.remove();
+    var existingStyle = doc.getElementById('dc-panel-styles');
+    if (existingStyle) existingStyle.remove();
+
+    var style = doc.createElement('style');
+    style.id = 'dc-panel-styles';
+    style.innerHTML = [
+      /* 面板 token 与气泡同一套语言：圆角 10 · 发丝线 1px · 2px 强调条 · 字阶 20/17/16/14/12 */
+      '#dc-panel-root-wrap { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: rgba(0,0,0,0.78) !important; backdrop-filter: blur(5px) !important; -webkit-backdrop-filter: blur(5px) !important; z-index: 9999999 !important; display: none; justify-content: center !important; align-items: center !important; padding: 14px !important; box-sizing: border-box !important; margin: 0 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; }',
+      '#dc-panel-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 560px !important; max-height: 88vh !important; max-height: 88dvh !important; min-height: 0 !important; background: #1a1c1f !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 12px !important; box-shadow: 0 24px 56px rgba(0,0,0,0.72) !important; color: #eceef1 !important; display: flex !important; flex-direction: column !important; overflow: hidden !important; box-sizing: border-box !important; }',
+      '.dc-p-header { padding: 14px 16px !important; background: #1a1c1f !important; display: flex !important; align-items: center !important; justify-content: space-between !important; border-bottom: 1px solid rgba(255,255,255,0.07) !important; flex-shrink: 0 !important; }',
+      '.dc-p-title { font-weight: 700 !important; font-size: 16px !important; letter-spacing: 0.3px !important; color: #eceef1 !important; }',
+      '.dc-p-actions { display: flex !important; align-items: center !important; gap: 6px !important; }',
+      '.dc-p-btn-refresh { width: 30px !important; height: 30px !important; border-radius: 10px !important; background: none !important; border: none !important; color: #a7adb6 !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; transition: all 0.15s !important; padding: 0 !important; }',
+      '.dc-p-btn-refresh:hover { background: #6ea8fe !important; color: #12141a !important; }',
+      '.dc-p-btn-close { width: 30px !important; height: 30px !important; border-radius: 10px !important; background: none !important; border: none !important; color: #a7adb6 !important; font-size: 20px !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; transition: all 0.15s !important; line-height: 1 !important; padding: 0 !important; }',
+      '.dc-p-btn-close:hover { background: #f2555a !important; color: #ffffff !important; }',
+      '.dc-p-tabs { display: flex !important; background: #15161a !important; border-bottom: 1px solid rgba(255,255,255,0.07) !important; padding: 0 8px !important; flex-shrink: 0 !important; overflow-x: auto !important; scrollbar-width: none !important; }',
+      '.dc-p-tabs::-webkit-scrollbar { display: none !important; }',
+      '.dc-p-tab-btn { padding: 11px 14px !important; background: none !important; border: none !important; color: #6f7680 !important; font-size: 13px !important; font-weight: 600 !important; cursor: pointer !important; border-bottom: 2px solid transparent !important; white-space: nowrap !important; }',
+      '.dc-p-tab-btn.active { color: #eceef1 !important; border-bottom-color: #6ea8fe !important; font-weight: 700 !important; }',
+      '.dc-p-content { padding: 16px 12px 30px 16px !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch !important; display: flex !important; flex-direction: column !important; gap: 12px !important; font-size: 13px !important; flex: 1 1 auto !important; min-height: 0 !important; max-height: calc(85vh - 90px) !important; max-height: calc(85dvh - 90px) !important; box-sizing: border-box !important; scrollbar-width: thin !important; scrollbar-color: #6ea8fe rgba(0,0,0,0.25) !important; }',
+      '.dc-p-content > * { flex-shrink: 0 !important; min-height: min-content !important; }',
+      '#dc-panel-root-wrap .dc-p-content::-webkit-scrollbar, #dc-panel-box .dc-p-content::-webkit-scrollbar, .dc-p-content::-webkit-scrollbar { width: 8px !important; }',
+      '#dc-panel-root-wrap .dc-p-content::-webkit-scrollbar-track, #dc-panel-box .dc-p-content::-webkit-scrollbar-track, .dc-p-content::-webkit-scrollbar-track { background: rgba(0,0,0,0.25) !important; border-radius: 4px !important; margin: 4px 0 !important; }',
+      '#dc-panel-root-wrap .dc-p-content::-webkit-scrollbar-thumb, #dc-panel-box .dc-p-content::-webkit-scrollbar-thumb, #dc-panel-root-wrap .dc-p-content::-webkit-scrollbar-thumb:vertical, #dc-panel-box .dc-p-content::-webkit-scrollbar-thumb:vertical, .dc-p-content::-webkit-scrollbar-thumb, .dc-p-content::-webkit-scrollbar-thumb:vertical { background: #6ea8fe !important; background-color: #6ea8fe !important; border-radius: 4px !important; border: none !important; box-shadow: none !important; min-height: 40px !important; }',
+      '#dc-panel-root-wrap .dc-p-content::-webkit-scrollbar-thumb:hover, #dc-panel-box .dc-p-content::-webkit-scrollbar-thumb:hover, #dc-panel-root-wrap .dc-p-content::-webkit-scrollbar-thumb:vertical:hover, #dc-panel-box .dc-p-content::-webkit-scrollbar-thumb:vertical:hover, .dc-p-content::-webkit-scrollbar-thumb:hover, .dc-p-content::-webkit-scrollbar-thumb:vertical:hover { background: #4f8fe8 !important; background-color: #4f8fe8 !important; }',
+      '.dc-p-content.dc-hidden { display: none !important; }',
+      '.dc-card { background: #202226 !important; border-radius: 10px !important; padding: 12px 14px !important; display: flex !important; flex-direction: column !important; gap: 10px !important; border: 1px solid rgba(255,255,255,0.07) !important; flex-shrink: 0 !important; min-height: min-content !important; }',
+      '.dc-input-row { display: flex !important; gap: 8px !important; align-items: center !important; flex-wrap: wrap !important; }',
+      '.dc-hint { color: #6f7680 !important; font-size: 11.5px !important; line-height: 1.5 !important; margin-top: 5px !important; }',
+      '.dc-input { flex: 1 1 180px !important; min-width: 0 !important; background: #15161a !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 10px !important; padding: 7px 10px !important; color: #eceef1 !important; font-size: 13px !important; box-sizing: border-box !important; }',
+      '.dc-select { flex: 1 1 180px !important; min-width: 0 !important; background: #15161a !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 10px !important; padding: 8px 12px !important; color: #eceef1 !important; font-size: 13px !important; box-sizing: border-box !important; }',
+      '.dc-btn-add-primary { width: 100% !important; max-width: 320px !important; margin: 0 auto !important; background: #6ea8fe !important; color: #12141a !important; border: none !important; border-radius: 10px !important; padding: 10px 18px !important; font-weight: 700 !important; font-size: 14px !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; transition: all 0.15s ease !important; }',
+      '.dc-btn-add-primary:hover { background: #4f8fe8 !important; }',
+      '.dc-btn-primary { background: #6ea8fe !important; color: #12141a !important; border: none !important; border-radius: 10px !important; padding: 9px 16px !important; font-weight: 700 !important; font-size: 13.5px !important; cursor: pointer !important; white-space: nowrap !important; transition: all 0.15s !important; }',
+      '.dc-btn-primary:hover { background: #4f8fe8 !important; }',
+      '.dc-btn-secondary { background: rgba(255,255,255,0.08) !important; color: #eceef1 !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 10px !important; padding: 6px 12px !important; font-weight: 600 !important; cursor: pointer !important; white-space: nowrap !important; }',
+      '.dc-btn-secondary:hover { background: rgba(255,255,255,0.14) !important; }',
+      '.dc-avatar-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)) !important; gap: 10px !important; }',
+      '.dc-avatar-card { background: #15161a !important; border-radius: 10px !important; padding: 10px !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 6px !important; border: 1px solid rgba(255,255,255,0.07) !important; cursor: pointer !important; transition: border-color 0.15s !important; position: relative !important; }',
+      '.dc-avatar-card:hover { border-color: #6ea8fe !important; }',
+      '.dc-avatar-img { width: 48px !important; height: 48px !important; object-fit: cover !important; background: #202226 !important; border-radius: 10px !important; }',
+      '.dc-avatar-placeholder-card { width: 48px !important; height: 48px !important; border-radius: 10px !important; display: flex !important; align-items: center !important; justify-content: center !important; font-weight: 700 !important; font-size: 16px !important; color: #12141a !important; }',
+      '.dc-avatar-name { font-weight: 600 !important; font-size: 12px !important; color: #eceef1 !important; text-align: center !important; word-break: break-all !important; }',
+      '.dc-color-dot { width: 10px !important; height: 10px !important; border-radius: 50% !important; display: inline-block !important; margin-left: 4px !important; }',
+      '.dc-btn-del { position: absolute !important; top: 4px !important; right: 4px !important; width: 18px !important; height: 18px !important; border-radius: 50% !important; background: rgba(0,0,0,0.5) !important; color: #a7adb6 !important; font-size: 13px !important; line-height: 1 !important; display: flex !important; align-items: center !important; justify-content: center !important; border: none !important; cursor: pointer !important; padding: 0 !important; transition: all 0.15s !important; }',
+      '.dc-btn-del:hover { background: #f2555a !important; color: #ffffff !important; }',
+      '.dc-slider-row { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px !important; flex-wrap: wrap !important; }',
+      '.dc-slider-preview { width: 40px !important; height: 40px !important; background: #6ea8fe !important; display: flex !important; align-items: center !important; justify-content: center !important; color: #12141a !important; font-weight: 700 !important; flex-shrink: 0 !important; font-size: 12px !important; }',
+      '#dc-panel-root-wrap input[type="range"] { -webkit-appearance: none !important; appearance: none !important; background: #15161a !important; height: 6px !important; border-radius: 3px !important; outline: none !important; }',
+      '#dc-panel-root-wrap input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none !important; width: 15px !important; height: 15px !important; border-radius: 50% !important; background: #6ea8fe !important; border: 2px solid #1a1c1f !important; cursor: pointer !important; box-shadow: 0 1px 4px rgba(0,0,0,0.45) !important; transition: background-color 0.1s ease !important; }',
+      '#dc-panel-root-wrap input[type="range"]::-webkit-slider-thumb:hover { background: #4f8fe8 !important; }',
+      '#dc-panel-root-wrap input[type="range"]::-moz-range-thumb { width: 15px !important; height: 15px !important; border-radius: 50% !important; background: #6ea8fe !important; border: 2px solid #1a1c1f !important; cursor: pointer !important; box-shadow: 0 1px 4px rgba(0,0,0,0.45) !important; }',
+      '#dc-panel-root-wrap input[type="range"]::-moz-range-thumb:hover { background: #4f8fe8 !important; }',
+      '.dc-hsl-wrap { display: flex !important; flex-direction: column !important; gap: 8px !important; background: #15161a !important; padding: 10px !important; border-radius: 10px !important; border: 1px solid rgba(255,255,255,0.07) !important; }',
+      '.dc-hsl-row { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 12px !important; color: #a7adb6 !important; }',
+      '.dc-hsl-row span { min-width: 42px !important; }',
+      '.dc-slider-hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) !important; height: 8px !important; border-radius: 4px !important; outline: none !important; }',
+      '.dc-fold-header { display: flex !important; align-items: center !important; justify-content: space-between !important; cursor: pointer !important; user-select: none !important; }',
+      '.dc-fold-header:hover { opacity: 0.92 !important; }',
+      '.dc-fold-body { display: flex !important; flex-direction: column !important; gap: 12px !important; margin-top: 10px !important; flex-shrink: 0 !important; min-height: min-content !important; }',
+      '.dc-fold-body.dc-hidden { display: none !important; }',
+      '#dc-sub-modal { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: rgba(0,0,0,0.82) !important; z-index: 10000000 !important; display: none; align-items: center !important; justify-content: center !important; padding: 14px !important; box-sizing: border-box !important; }',
+      '#dc-sub-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 420px !important; max-height: 90vh !important; max-height: 90dvh !important; min-height: 0 !important; background: #1a1c1f !important; border-radius: 12px !important; border: 1px solid rgba(255,255,255,0.09) !important; box-shadow: 0 20px 48px rgba(0,0,0,0.72) !important; display: flex !important; flex-direction: column !important; overflow: hidden !important; box-sizing: border-box !important; }',
+      '.dc-sub-header { padding: 13px 16px !important; background: #1a1c1f !important; display: flex !important; align-items: center !important; justify-content: space-between !important; border-bottom: 1px solid rgba(255,255,255,0.07) !important; flex-shrink: 0 !important; }',
+      '.dc-sub-title { font-weight: 700 !important; font-size: 14px !important; color: #eceef1 !important; }',
+      '.dc-sub-content { padding: 14px 12px 18px 16px !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch !important; display: flex !important; flex-direction: column !important; gap: 10px !important; flex: 1 1 auto !important; min-height: 0 !important; max-height: calc(90vh - 55px) !important; max-height: calc(90dvh - 55px) !important; box-sizing: border-box !important; scrollbar-width: thin !important; scrollbar-color: rgba(255,255,255,0.3) rgba(0,0,0,0.18) !important; }',
+      '.dc-sub-content::-webkit-scrollbar { width: 7px !important; display: block !important; }',
+      '.dc-sub-content::-webkit-scrollbar-track { background: rgba(0,0,0,0.18) !important; border-radius: 4px !important; margin: 4px 0 !important; }',
+      '.dc-sub-content::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3) !important; border-radius: 4px !important; }',
+      '.dc-sub-content::-webkit-scrollbar-thumb:hover { background: #6ea8fe !important; }',
+      '#dc-crop-modal { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: rgba(0,0,0,0.88) !important; z-index: 10000001 !important; display: none; align-items: center !important; justify-content: center !important; padding: 16px !important; box-sizing: border-box !important; }',
+      '#dc-crop-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 320px !important; background: #1a1c1f !important; border-radius: 12px !important; padding: 16px !important; display: flex !important; flex-direction: column !important; gap: 12px !important; border: 1px solid rgba(255,255,255,0.09) !important; box-shadow: 0 20px 44px rgba(0,0,0,0.72) !important; box-sizing: border-box !important; }',
+      '#dc-crop-canvas-wrap { width: 240px !important; height: 240px !important; margin: 0 auto !important; background: #15161a !important; border-radius: 10px !important; overflow: hidden !important; position: relative !important; cursor: grab !important; border: 1px dashed rgba(255,255,255,0.22) !important; touch-action: none !important; }',
+      '#dc-crop-canvas { width: 100% !important; height: 100% !important; display: block !important; }'
+    ].join('\n');
+    doc.head.appendChild(style);
+
+    var wrap = doc.createElement('div');
+    wrap.id = 'dc-panel-root-wrap';
+    wrap.innerHTML = [
+      '<div id="dc-panel-box">',
+      '  <div class="dc-p-header">',
+      '    <span class="dc-p-title">💬 气泡对话管理面板</span>',
+      '    <div class="dc-p-actions">',
+      '      <button class="dc-p-btn-refresh" id="dc-theme-btn" title="当前：深色主题（点击切换为浅色）">',
+      '        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;">',
+      '          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+      '        </svg>',
+      '      </button>',
+      '      <button class="dc-p-btn-refresh" id="dc-refresh-btn" title="点击应用配置并重绘聊天消息">',
+      '        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;">',
+      '          <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>',
+      '          <path d="M21 3v5h-5"/>',
+      '          <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>',
+      '          <path d="M3 21v-5h5"/>',
+      '        </svg>',
+      '      </button>',
+      '      <button class="dc-p-btn-close" id="dc-close-btn" title="关闭面板">&times;</button>',
+      '    </div>',
+      '  </div>',
+      '  <div class="dc-p-tabs">',
+      '    <button class="dc-p-tab-btn active" id="dc-tab-btn-npc">👤 角色头像配置</button>',
+      '    <button class="dc-p-tab-btn" id="dc-tab-btn-user">⭐ 用户头像配置</button>',
+      '    <button class="dc-p-tab-btn" id="dc-tab-btn-global">⚙️ 全局配置</button>',
+      '  </div>',
+      '  <!-- Tab 1 & 2: 角色 / 用户头像配置（一级界面） -->',
+      '  <div class="dc-p-content" id="dc-content-chars">',
+      '    <div style="display:flex;justify-content:center;margin-bottom:4px;">',
+      '      <button class="dc-btn-add-primary" id="dc-btn-open-create">',
+      '        <span>➕</span> <span id="dc-btn-open-create-text">添加角色配置</span>',
+      '      </button>',
+      '    </div>',
+      '    <strong id="dc-list-title" style="margin-top:4px;">✨ 已配置列表（点击卡片进入修改）</strong>',
+      '    <div class="dc-avatar-grid" id="dc-avatar-grid-list"></div>',
+      '  </div>',
+      '  <!-- Tab 3: 全局配置 -->',
+      '  <div class="dc-p-content dc-hidden" id="dc-content-global">',
+      '    <!-- 抽屉 1：布局样式 -->',
+      '    <div class="dc-card" style="padding:0;flex-shrink:0;">',
+      '      <div class="dc-fold-header" id="dc-fold-layout-btn" style="padding:12px 14px;cursor:pointer;border-radius:8px 8px 0 0;">',
+      '        <strong>📐 布局样式</strong>',
+      '        <span id="dc-fold-layout-icon" style="color:#949ba4;font-size:12px;">▼ 展开</span>',
+      '      </div>',
+      '      <div class="dc-fold-body dc-hidden" id="dc-fold-layout-body" style="padding:0 14px 14px 14px;display:flex;flex-direction:column;gap:12px;">',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">💬 气泡对齐</span>',
+      '          <div class="dc-input-row" style="margin-top:6px;">',
+      '            <select id="dc-layout-align-select" class="dc-select">',
+      '              <option value="auto">左右分栏</option>',
+      '              <option value="left">全部靠左</option>',
+      '              <option value="right">全部靠右</option>',
+      '            </select>',
+      '          </div>',
+      '          <div class="dc-hint">左右分栏：主角靠右，角色靠左</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">📜 旁白对齐</span>',
+      '          <div class="dc-input-row" style="margin-top:6px;">',
+      '            <select id="dc-narration-align-select" class="dc-select">',
+      '              <option value="left">左对齐</option>',
+      '              <option value="center">居中对齐</option>',
+      '              <option value="indent">首行缩进</option>',
+      '              <option value="justify">两端对齐</option>',
+      '            </select>',
+      '          </div>',
+      '          <div class="dc-hint">旁白＝没写角色名的叙述句</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">💥 音效信息对齐</span>',
+      '          <div class="dc-input-row" style="margin-top:6px;">',
+      '            <select id="dc-fx-align-select" class="dc-select">',
+      '              <option value="center">居中对齐</option>',
+      '              <option value="left">靠左对齐</option>',
+      '              <option value="right">靠右对齐</option>',
+      '            </select>',
+      '          </div>',
+      '          <div class="dc-hint">只改外框靠哪边；框内文字固定居中</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🔲 圆角</span>',
+      '          <div class="dc-slider-row" style="margin-top:6px;">',
+      '            <input type="range" id="dc-radius-slider" min="0" max="24" value="10" style="flex:1;min-width:120px;">',
+      '            <span id="dc-radius-val-label" style="font-weight:600;min-width:35px;">10px</span>',
+      '            <div class="dc-slider-preview" id="dc-slider-preview-box">头像</div>',
+      '          </div>',
+      '          <div class="dc-hint">气泡 / 头像 / 信息便签共用这一个圆角，保持三者一致。0 = 直角</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🎨 气泡浓度</span>',
+      '          <div class="dc-slider-row" style="margin-top:6px;">',
+      '            <input type="range" id="dc-opacity-slider" min="0" max="30" value="5" style="flex:1;min-width:120px;">',
+      '            <span id="dc-opacity-val-label" style="font-weight:600;min-width:35px;">5%</span>',
+      '          </div>',
+      '          <div class="dc-hint">气泡底色的浓淡，0% 即全透明</div>',
+      '        </div>',
+      '      </div>',
+      '    </div>',
+      '    <!-- 抽屉 2：字体配置 -->',
+      '    <div class="dc-card" style="padding:0;flex-shrink:0;">',
+      '      <div class="dc-fold-header" id="dc-fold-font-btn" style="padding:12px 14px;cursor:pointer;border-radius:8px 8px 0 0;">',
+      '        <strong>🔤 字体配置</strong>',
+      '        <span id="dc-fold-font-icon" style="color:#949ba4;font-size:12px;">▼ 展开</span>',
+      '      </div>',
+      '      <div class="dc-fold-body dc-hidden" id="dc-fold-font-body" style="padding:0 14px 14px 14px;display:flex;flex-direction:column;gap:12px;">',
+      '        <!-- 旁白字体 -->',
+      '        <div style="background:#232428;padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:10px;">',
+      '          <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '            <span style="font-weight:600;color:#f2f3f5;">📜 旁白字体</span>',
+      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:#dcddde;">',
+      '              <input type="checkbox" id="dc-font-narr-bold" style="cursor:pointer;width:15px;height:15px;"> 加粗',
+      '            </label>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">字号:</span>',
+      '            <input type="range" id="dc-font-narr-size" min="12" max="24" step="0.5" value="14" style="flex:1;">',
+      '            <span id="dc-font-narr-size-label" style="min-width:45px;font-weight:600;">14px</span>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">明度:</span>',
+      '            <input type="range" id="dc-font-narr-light" min="0" max="100" step="1" value="68" style="flex:1;">',
+      '            <span id="dc-font-narr-light-label" style="min-width:45px;font-weight:600;">68%</span>',
+      '          </div>',
+      '          <div class="dc-hint">作用于旁白段落</div>',
+      '        </div>',
+      '        <!-- 气泡字体 -->',
+      '        <div style="background:#232428;padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:10px;">',
+      '          <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '            <span style="font-weight:600;color:#f2f3f5;">💬 气泡字体</span>',
+      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:#dcddde;">',
+      '              <input type="checkbox" id="dc-font-dial-bold" style="cursor:pointer;width:15px;height:15px;"> 加粗',
+      '            </label>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">字号:</span>',
+      '            <input type="range" id="dc-font-dial-size" min="12" max="24" step="0.5" value="16" style="flex:1;">',
+      '            <span id="dc-font-dial-size-label" style="min-width:45px;font-weight:600;">16px</span>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">明度:</span>',
+      '            <input type="range" id="dc-font-dial-light" min="0" max="100" step="1" value="93" style="flex:1;">',
+      '            <span id="dc-font-dial-light-label" style="min-width:45px;font-weight:600;">93%</span>',
+      '          </div>',
+      '          <div class="dc-hint">作用于对白与内心话的气球</div>',
+      '        </div>',
+      '        <!-- 音效与信息字体 -->',
+      '        <div style="background:#232428;padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:10px;">',
+      '          <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '            <span style="font-weight:600;color:#f2f3f5;">💥 音效信息</span>',
+      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:#dcddde;">',
+      '              <input type="checkbox" id="dc-font-fx-bold" style="cursor:pointer;width:15px;height:15px;" checked> 加粗',
+      '            </label>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">字号:</span>',
+      '            <input type="range" id="dc-font-fx-size" min="12" max="24" step="0.5" value="15" style="flex:1;">',
+      '            <span id="dc-font-fx-size-label" style="min-width:45px;font-weight:600;">15px</span>',
+      '          </div>',
+      '          <div class="dc-slider-row">',
+      '            <span style="min-width:50px;color:#949ba4;font-size:13px;">明度:</span>',
+      '            <input type="range" id="dc-font-fx-light" min="0" max="100" step="1" value="68" style="flex:1;">',
+      '            <span id="dc-font-fx-light-label" style="min-width:45px;font-weight:600;">68%</span>',
+      '          </div>',
+      '          <div class="dc-hint">作用于音效与信息便签</div>',
+      '        </div>',
+      '      </div>',
+      '    </div>',
+      '    <!-- 抽屉 3：其它功能 -->',
+      '    <div class="dc-card" style="padding:0;flex-shrink:0;">',
+      '      <div class="dc-fold-header" id="dc-fold-other-btn" style="padding:12px 14px;cursor:pointer;border-radius:8px 8px 0 0;">',
+      '        <strong>🧩 其它功能</strong>',
+      '        <span id="dc-fold-other-icon" style="color:#949ba4;font-size:12px;">▼ 展开</span>',
+      '      </div>',
+      '      <div class="dc-fold-body dc-hidden" id="dc-fold-other-body" style="padding:0 14px 14px 14px;display:flex;flex-direction:column;gap:12px;">',
+      '        <div>',
+      '          <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '            <span style="font-weight:600;color:#f2f3f5;font-size:13px;">✏️ 三击编辑</span>',
+      '            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:#dcddde;">',
+      '              <input type="checkbox" id="dc-triple-click-edit" style="cursor:pointer;width:15px;height:15px;"> 开启',
+      '            </label>',
+      '          </div>',
+      '          <div class="dc-hint">在气泡上连点 3 次，直接进入该楼层编辑</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🎯 渲染标签</span>',
+      '          <input type="text" id="dc-bubble-tags" class="dc-input" style="margin-top:6px;width:100%;" placeholder="content">',
+      '          <div class="dc-hint">被这些标签包裹的文字会进行渲染，多个标签用半角逗号分隔，留空则为默认 content。点右上角 🔄 应用</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🚫 忽略标签</span>',
+      '          <input type="text" id="dc-ignore-tags" class="dc-input" style="margin-top:6px;width:100%;" placeholder="留空 = 不忽略">',
+      '          <div class="dc-hint">在渲染标签包裹的正文中，这些标签会忽略、不进入渲染；多个标签用半角逗号分隔。点右上角 🔄 应用</div>',
+      '        </div>',
+      '      </div>',
+      '    </div>',
+      '  </div>',
+      '</div>',
+      '<!-- 二级配置界面（紧凑优雅整合） -->',
+      '<div id="dc-sub-modal">',
+      '  <div id="dc-sub-box">',
+      '    <div class="dc-sub-header">',
+      '      <span class="dc-sub-title" id="dc-sub-modal-title">➕ 添加角色配置</span>',
+      '      <button class="dc-p-btn-close" id="dc-sub-close-btn">&times;</button>',
+      '    </div>',
+      '    <div class="dc-sub-content">',
+      '      <!-- 1. 顶部添加/裁剪头像 -->',
+      '      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:#232428;padding:12px;border-radius:8px;">',
+      '        <div id="dc-sub-avatar-circle" style="width:56px;height:56px;border-radius:10px;background:#404249;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(255,255,255,0.12);cursor:pointer;position:relative;">',
+      '          <span id="dc-sub-avatar-ph" style="font-size:20px;color:#fff;font-weight:bold;">?</span>',
+      '        </div>',
+      '        <input type="file" id="dc-file-input" accept="image/*" style="display:none;">',
+      '        <button class="dc-btn-secondary" id="dc-choose-img-btn" style="font-size:12px;padding:4px 12px;">📸 选择图片并裁剪头像</button>',
+      '      </div>',
+      '      <!-- 2. 角色名称（紧凑单行高） -->',
+      '      <div style="display:flex;align-items:center;gap:8px;background:#232428;padding:8px 12px;border-radius:8px;">',
+      '        <span style="font-weight:600;font-size:13px;color:#f2f3f5;white-space:nowrap;">👤 角色名称:</span>',
+      '        <input type="text" id="dc-char-name-input" class="dc-input" style="padding:4px 8px;height:28px;font-size:12.5px;" placeholder="输入角色名（如：月野绫）">',
+      '      </div>',
+      '      <!-- 3. 角色主题色选择（含 HEX 输入框） -->',
+      '      <div class="dc-card" style="padding:10px 12px;">',
+      '        <div style="display:flex;align-items:center;justify-content:space-between;">',
+      '          <strong style="font-size:13px;">🎨 专属主题色</strong>',
+      '          <div style="display:flex;align-items:center;gap:6px;">',
+      '            <input type="text" id="dc-color-hex-input" class="dc-input" style="width:76px;height:26px;flex:none;padding:2px 6px;font-family:monospace;font-size:12px;text-align:center;" value="#60a5fa" maxlength="7">',
+      '            <div id="dc-color-preview-block" style="width:22px;height:22px;border-radius:4px;background:#60a5fa;border:1px solid rgba(255,255,255,0.2);flex-shrink:0;"></div>',
+      '          </div>',
+      '        </div>',
+      '        <div class="dc-hsl-wrap" style="padding:8px 10px;">',
+      '          <div class="dc-hsl-row">',
+      '            <span>色相</span>',
+      '            <input type="range" id="dc-hsl-h" class="dc-slider-hue" min="0" max="360" value="210" style="flex:1;">',
+      '          </div>',
+      '          <div class="dc-hsl-row">',
+      '            <span>饱和度</span>',
+      '            <input type="range" id="dc-hsl-s" min="0" max="100" value="80" style="flex:1;">',
+      '          </div>',
+      '          <div class="dc-hsl-row">',
+      '            <span>明度</span>',
+      '            <input type="range" id="dc-hsl-l" min="20" max="80" value="60" style="flex:1;">',
+      '          </div>',
+      '        </div>',
+      '      </div>',
+      '      <!-- 4. 底部保存配置按钮（统一蓝紫色） -->',
+      '      <button class="dc-btn-primary" id="dc-btn-save-char" style="width:100%;">💾 保存配置</button>',
+      '    </div>',
+      '  </div>',
+      '</div>',
+      '<!-- 正方形裁剪弹窗 -->',
+      '<div id="dc-crop-modal">',
+      '  <div id="dc-crop-box">',
+      '    <div style="font-weight:600;font-size:13px;color:#f2f3f5;">✂️ 裁剪头像（拖拽移动 / 缩放）</div>',
+      '    <div id="dc-crop-canvas-wrap">',
+      '      <canvas id="dc-crop-canvas" width="240" height="240"></canvas>',
+      '    </div>',
+      '    <div style="display:flex;align-items:center;gap:10px;">',
+      '      <span style="font-size:12px;color:#949ba4;">缩放:</span>',
+      '      <input type="range" id="dc-crop-scale" min="100" max="400" value="100" style="flex:1;">',
+      '    </div>',
+      '    <div style="display:flex;justify-content:flex-end;gap:8px;">',
+      '      <button id="dc-crop-cancel" style="background:#4e5058;color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;">取消</button>',
+      '      <button class="dc-btn-primary" id="dc-crop-confirm" style="font-size:12px;padding:6px 14px;">确认裁剪</button>',
+      '    </div>',
+      '  </div>',
+      '</div>'
+    ].join('\n');
+    doc.body.appendChild(wrap);
+
+    bindEvents();
+  }
+
+  function bindEvents() {
+    var wrap = doc.getElementById('dc-panel-root-wrap');
+    doc.getElementById('dc-close-btn').onclick = function () { wrap.style.display = 'none'; };
+
+    var themeBtn = doc.getElementById('dc-theme-btn');
+    if (themeBtn) {
+      themeBtn.onclick = function () {
+        var newMode = (currentThemeMode === 'light' ? 'dark' : 'light');
+        updateThemeBtnUI(newMode);
+        setConfigVal('style_themeMode', newMode).then(function () {
+          triggerRestyle(false);
+          showToast(newMode === 'light' ? '☀️ 已切换为浅色主题' : '🌙 已切换为深色主题');
+        });
+      };
+    }
+
+    var refreshBtn = doc.getElementById('dc-refresh-btn');
+    refreshBtn.onclick = function () {
+      triggerRestyle(true);
+      var svg = this.querySelector('svg');
+      if (svg) {
+        svg.style.transition = 'transform 0.4s ease';
+        svg.style.transform = 'rotate(360deg)';
+        setTimeout(function () {
+          svg.style.transition = 'none';
+          svg.style.transform = 'none';
+        }, 400);
+      }
+    };
+
+    var tabNpc = doc.getElementById('dc-tab-btn-npc');
+    var tabUser = doc.getElementById('dc-tab-btn-user');
+    var tabGlobal = doc.getElementById('dc-tab-btn-global');
+    var contentChars = doc.getElementById('dc-content-chars');
+    var contentGlobal = doc.getElementById('dc-content-global');
+    var openCreateBtnText = doc.getElementById('dc-btn-open-create-text');
+
+    tabNpc.onclick = function () {
+      tabNpc.classList.add('active');
+      tabUser.classList.remove('active');
+      tabGlobal.classList.remove('active');
+      contentChars.classList.remove('dc-hidden');
+      contentGlobal.classList.add('dc-hidden');
+      editCharState.isUserMode = false;
+      openCreateBtnText.innerText = '添加角色配置';
+      doc.getElementById('dc-list-title').innerText = '✨ 已配置 NPC 角色列表（点击卡片进入修改）';
+      renderAvatarGridList();
+    };
+
+    tabUser.onclick = function () {
+      tabUser.classList.add('active');
+      tabNpc.classList.remove('active');
+      tabGlobal.classList.remove('active');
+      contentChars.classList.remove('dc-hidden');
+      contentGlobal.classList.add('dc-hidden');
+      editCharState.isUserMode = true;
+      openCreateBtnText.innerText = '添加用户角色';
+      doc.getElementById('dc-list-title').innerText = '✨ 已配置用户角色列表（点击卡片进入修改）';
+      renderAvatarGridList();
+    };
+
+    tabGlobal.onclick = function () {
+      tabGlobal.classList.add('active');
+      tabNpc.classList.remove('active');
+      tabUser.classList.remove('active');
+      contentChars.classList.add('dc-hidden');
+      contentGlobal.classList.remove('dc-hidden');
+      loadPanelConfig();
+    };
+
+    var subModal = doc.getElementById('dc-sub-modal');
+    doc.getElementById('dc-btn-open-create').onclick = function () {
+      openSubModalForCreate();
+    };
+    doc.getElementById('dc-sub-close-btn').onclick = function () {
+      subModal.style.display = 'none';
+    };
+    subModal.onclick = function (e) {
+      if (e.target === subModal) subModal.style.display = 'none';
+    };
+
+    var hSlider = doc.getElementById('dc-hsl-h');
+    var sSlider = doc.getElementById('dc-hsl-s');
+    var lSlider = doc.getElementById('dc-hsl-l');
+    var hexInput = doc.getElementById('dc-color-hex-input');
+    var previewBlock = doc.getElementById('dc-color-preview-block');
+    var circleBox = doc.getElementById('dc-sub-avatar-circle');
+
+    function updateHslColor(fromHex) {
+      if (!fromHex) {
+        var h = parseInt(hSlider.value, 10);
+        var s = parseInt(sSlider.value, 10);
+        var l = parseInt(lSlider.value, 10);
+        editCharState.hsl = { h: h, s: s, l: l };
+        var hex = hslToHex(h, s, l);
+        hexInput.value = hex;
+        previewBlock.style.background = hex;
+        if (!editCharState.imageBlob) circleBox.style.background = hex;
+      } else {
+        var hexVal = hexInput.value.trim();
+        if (hexVal.charAt(0) !== '#') hexVal = '#' + hexVal;
+        var hslRes = hexToHsl(hexVal);
+        if (hslRes) {
+          editCharState.hsl = hslRes;
+          hSlider.value = hslRes.h;
+          sSlider.value = hslRes.s;
+          lSlider.value = hslRes.l;
+          previewBlock.style.background = hexVal;
+          if (!editCharState.imageBlob) circleBox.style.background = hexVal;
+        }
+      }
+    }
+
+    hSlider.oninput = function () { updateHslColor(false); };
+    sSlider.oninput = function () { updateHslColor(false); };
+    lSlider.oninput = function () { updateHslColor(false); };
+
+    hexInput.oninput = function () { updateHslColor(true); };
+    hexInput.onchange = function () { updateHslColor(true); };
+
+    var fileInput = doc.getElementById('dc-file-input');
+    doc.getElementById('dc-choose-img-btn').onclick = function () { fileInput.click(); };
+    circleBox.onclick = function () { fileInput.click(); };
+
+    fileInput.onchange = function () {
+      var file = fileInput.files[0];
+      if (file) {
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          openCropper(e.target.result, function (blob) {
+            editCharState.imageBlob = blob;
+            updateSubModalAvatarPreview(blob);
+          });
+          fileInput.value = '';
+        };
+        reader.readAsDataURL(file);
+      }
+    };
+
+    doc.getElementById('dc-btn-save-char').onclick = function () {
+      var nameInput = doc.getElementById('dc-char-name-input');
+      var name = nameInput.value.trim();
+      if (!name) {
+        alert('请输入角色名称！');
+        return;
+      }
+      var hexRaw = (hexInput.value.trim() || hslToHex(editCharState.hsl.h, editCharState.hsl.s, editCharState.hsl.l))
+        .replace(/[^#0-9a-fA-F]/g, '');
+      if (hexRaw.charAt(0) !== '#') hexRaw = '#' + hexRaw;
+      if (!/^#[0-9a-fA-F]{6}$/.test(hexRaw)) {
+        hexRaw = hslToHex(editCharState.hsl.h, editCharState.hsl.s, editCharState.hsl.l);
+      }
+      var newAlias = name.toLowerCase();
+      var oldAlias = editCharState.originalAlias;
+      saveAvatarData({
+        alias: name,
+        displayName: name,
+        isUser: editCharState.isUserMode,
+        color: hexRaw,
+        hsl: editCharState.hsl,
+        imageBlob: editCharState.imageBlob
+      }).then(function () {
+        // 改名时删除旧名字下的旧记录，避免列表残留双份配置
+        var cleanup = (oldAlias && oldAlias !== newAlias) ? deleteAvatar(oldAlias) : Promise.resolve();
+        return cleanup.then(function () {
+          subModal.style.display = 'none';
+          showToast('已保存角色【' + name + '】，点击右上角 🔄 应用到聊天');
+          renderAvatarGridList();
+        });
+      });
+    };
+
+    var alignSelect = doc.getElementById('dc-layout-align-select');
+    alignSelect.onchange = function () {
+      setConfigVal('style_layoutAlign', alignSelect.value);
+    };
+
+    var narrAlignSelect = doc.getElementById('dc-narration-align-select');
+    narrAlignSelect.onchange = function () {
+      setConfigVal('style_narrationAlign', narrAlignSelect.value);
+    };
+
+    var fxAlignSelect = doc.getElementById('dc-fx-align-select');
+    if (fxAlignSelect) {
+      fxAlignSelect.onchange = function () {
+        setConfigVal('style_fxAlign', fxAlignSelect.value);
+        setConfigVal('style_infoAlign', fxAlignSelect.value);
+      };
+    }
+
+    var radiusSlider = doc.getElementById('dc-radius-slider');
+    radiusSlider.oninput = function () {
+      // 圆角现在是"总控"：气泡 / 头像 / 信息便签共用，单位 px（旧版本的百分比写法已废弃）
+      var px = parseInt(radiusSlider.value, 10);
+      if (isNaN(px)) px = 10;
+      var val = px + 'px';
+      doc.getElementById('dc-radius-val-label').innerText = val;
+      doc.getElementById('dc-slider-preview-box').style.borderRadius = val;
+      setConfigVal('style_avatarRadius', val);
+    };
+
+    var opacitySlider = doc.getElementById('dc-opacity-slider');
+    opacitySlider.oninput = function () {
+      var percent = parseInt(opacitySlider.value, 10);
+      var opacityVal = (percent / 100).toFixed(2);
+      doc.getElementById('dc-opacity-val-label').innerText = percent + '%';
+      setConfigVal('style_bubbleOpacity', opacityVal);
+    };
+
+    var tripleClickChk = doc.getElementById('dc-triple-click-edit');
+    if (tripleClickChk) {
+      tripleClickChk.onchange = function () {
+        setConfigVal('setting_tripleClickEdit', tripleClickChk.checked ? 'true' : 'false');
+      };
+    }
+
+    // 渲染标签 / 忽略标签：写进 dc_config_meta，插件渲染时实时读取
+    var bubbleTagsInput = doc.getElementById('dc-bubble-tags');
+    if (bubbleTagsInput) {
+      bubbleTagsInput.onchange = function () {
+        setConfigVal('setting_bubbleTags', bubbleTagsInput.value.trim());
+      };
+    }
+    var ignoreTagsInput = doc.getElementById('dc-ignore-tags');
+    if (ignoreTagsInput) {
+      ignoreTagsInput.onchange = function () {
+        setConfigVal('setting_ignoreTags', ignoreTagsInput.value.trim());
+      };
+    }
+
+    var foldLayoutBtn = doc.getElementById('dc-fold-layout-btn');
+    var foldLayoutBody = doc.getElementById('dc-fold-layout-body');
+    var foldLayoutIcon = doc.getElementById('dc-fold-layout-icon');
+    if (foldLayoutBtn) {
+      foldLayoutBtn.onclick = function () {
+        if (foldLayoutBody.classList.contains('dc-hidden')) {
+          foldLayoutBody.classList.remove('dc-hidden');
+          foldLayoutIcon.innerText = '▲ 收起';
+        } else {
+          foldLayoutBody.classList.add('dc-hidden');
+          foldLayoutIcon.innerText = '▼ 展开';
+        }
+      };
+    }
+
+    var foldFontBtn = doc.getElementById('dc-fold-font-btn');
+    var foldFontBody = doc.getElementById('dc-fold-font-body');
+    var foldFontIcon = doc.getElementById('dc-fold-font-icon');
+    if (foldFontBtn) {
+      foldFontBtn.onclick = function () {
+        if (foldFontBody.classList.contains('dc-hidden')) {
+          foldFontBody.classList.remove('dc-hidden');
+          foldFontIcon.innerText = '▲ 收起';
+        } else {
+          foldFontBody.classList.add('dc-hidden');
+          foldFontIcon.innerText = '▼ 展开';
+        }
+      };
+    }
+
+    var foldOtherBtn = doc.getElementById('dc-fold-other-btn');
+    var foldOtherBody = doc.getElementById('dc-fold-other-body');
+    var foldOtherIcon = doc.getElementById('dc-fold-other-icon');
+    if (foldOtherBtn) {
+      foldOtherBtn.onclick = function () {
+        if (foldOtherBody.classList.contains('dc-hidden')) {
+          foldOtherBody.classList.remove('dc-hidden');
+          foldOtherIcon.innerText = '▲ 收起';
+        } else {
+          foldOtherBody.classList.add('dc-hidden');
+          foldOtherIcon.innerText = '▼ 展开';
+        }
+      };
+    }
+
+    var narrBoldChk = doc.getElementById('dc-font-narr-bold');
+    if (narrBoldChk) {
+      narrBoldChk.onchange = function () {
+        setConfigVal('style_narrationBold', narrBoldChk.checked ? 'true' : 'false');
+      };
+    }
+
+    var dialBoldChk = doc.getElementById('dc-font-dial-bold');
+    if (dialBoldChk) {
+      dialBoldChk.onchange = function () {
+        setConfigVal('style_dialogueBold', dialBoldChk.checked ? 'true' : 'false');
+      };
+    }
+
+    var narrSizeSlider = doc.getElementById('dc-font-narr-size');
+    narrSizeSlider.oninput = function () {
+      doc.getElementById('dc-font-narr-size-label').innerText = narrSizeSlider.value + 'px';
+      setConfigVal('style_narrationFontSize', narrSizeSlider.value);
+    };
+
+    var narrLightSlider = doc.getElementById('dc-font-narr-light');
+    narrLightSlider.oninput = function () {
+      doc.getElementById('dc-font-narr-light-label').innerText = narrLightSlider.value + '%';
+      setConfigVal('style_narrationLightness', narrLightSlider.value);
+    };
+
+    var dialSizeSlider = doc.getElementById('dc-font-dial-size');
+    dialSizeSlider.oninput = function () {
+      doc.getElementById('dc-font-dial-size-label').innerText = dialSizeSlider.value + 'px';
+      setConfigVal('style_dialogueFontSize', dialSizeSlider.value);
+    };
+
+    var dialLightSlider = doc.getElementById('dc-font-dial-light');
+    dialLightSlider.oninput = function () {
+      doc.getElementById('dc-font-dial-light-label').innerText = dialLightSlider.value + '%';
+      setConfigVal('style_dialogueLightness', dialLightSlider.value);
+    };
+
+    var fxBoldChk = doc.getElementById('dc-font-fx-bold');
+    if (fxBoldChk) {
+      fxBoldChk.onchange = function () {
+        var isB = fxBoldChk.checked ? 'true' : 'false';
+        setConfigVal('style_fxBold', isB);
+        setConfigVal('style_infoBold', isB);
+      };
+    }
+
+    var fxSizeSlider = doc.getElementById('dc-font-fx-size');
+    if (fxSizeSlider) {
+      fxSizeSlider.oninput = function () {
+        doc.getElementById('dc-font-fx-size-label').innerText = fxSizeSlider.value + 'px';
+        setConfigVal('style_fxFontSize', fxSizeSlider.value);
+        setConfigVal('style_infoFontSize', fxSizeSlider.value);
+      };
+    }
+
+    var fxLightSlider = doc.getElementById('dc-font-fx-light');
+    if (fxLightSlider) {
+      fxLightSlider.oninput = function () {
+        doc.getElementById('dc-font-fx-light-label').innerText = fxLightSlider.value + '%';
+        setConfigVal('style_fxLightness', fxLightSlider.value);
+        setConfigVal('style_infoLightness', fxLightSlider.value);
+      };
+    }
+
+    setupCropperEvents();
+  }
+
+  function updateSubModalAvatarPreview(blob, displayName, color) {
+    var circleBox = doc.getElementById('dc-sub-avatar-circle');
+    if (blob) {
+      var url = URL.createObjectURL(blob);
+      circleBox.innerHTML = '<img src="' + url + '" style="width:100%;height:100%;object-fit:cover;">';
+    } else {
+      var initial = displayName ? displayName.charAt(0) : '?';
+      circleBox.innerHTML = '<span style="font-size:20px;color:#fff;font-weight:bold;">' + initial + '</span>';
+      circleBox.style.background = color || '#60a5fa';
+    }
+  }
+
+  function openSubModalForCreate() {
+    editCharState.originalAlias = '';
+    editCharState.imageBlob = null;
+    editCharState.hsl = { h: 210, s: 80, l: 60 };
+    doc.getElementById('dc-char-name-input').value = '';
+    doc.getElementById('dc-sub-modal-title').innerText = editCharState.isUserMode ? '➕ 添加用户角色' : '➕ 添加角色配置';
+    doc.getElementById('dc-btn-save-char').innerText = '💾 保存角色配置';
+    
+    doc.getElementById('dc-hsl-h').value = 210;
+    doc.getElementById('dc-hsl-s').value = 80;
+    doc.getElementById('dc-hsl-l').value = 60;
+    doc.getElementById('dc-color-hex-input').value = '#60a5fa';
+    doc.getElementById('dc-color-preview-block').style.background = '#60a5fa';
+    updateSubModalAvatarPreview(null, '?', '#60a5fa');
+
+    doc.getElementById('dc-sub-modal').style.display = 'flex';
+  }
+
+  function openSubModalForEdit(item) {
+    editCharState.originalAlias = item.alias;
+    editCharState.imageBlob = item.imageBlob;
+    editCharState.isUserMode = !!item.isUser;
+    
+    doc.getElementById('dc-char-name-input').value = item.displayName || item.alias;
+    doc.getElementById('dc-sub-modal-title').innerText = '✏️ 修改角色配置：' + (item.displayName || item.alias);
+    doc.getElementById('dc-btn-save-char').innerText = '💾 保存修改';
+
+    var colorHex = item.color || '#60a5fa';
+    var hsl = item.hsl || hexToHsl(colorHex) || { h: 210, s: 80, l: 60 };
+    editCharState.hsl = hsl;
+
+    doc.getElementById('dc-hsl-h').value = hsl.h;
+    doc.getElementById('dc-hsl-s').value = hsl.s;
+    doc.getElementById('dc-hsl-l').value = hsl.l;
+    doc.getElementById('dc-color-hex-input').value = colorHex;
+    doc.getElementById('dc-color-preview-block').style.background = colorHex;
+    
+    updateSubModalAvatarPreview(item.imageBlob, item.displayName || item.alias, colorHex);
+    doc.getElementById('dc-sub-modal').style.display = 'flex';
+  }
+
+  function renderAvatarGridList() {
+    var grid = doc.getElementById('dc-avatar-grid-list');
+    if (!grid) return;
+
+    getAllAvatars().then(function (avatars) {
+      var filtered = avatars.filter(function (it) {
+        return editCharState.isUserMode ? !!it.isUser : !it.isUser;
+      });
+
+      if (!filtered || filtered.length === 0) {
+        grid.innerHTML = '<div style="color:#949ba4;grid-column:1/-1;text-align:center;padding:24px 12px;background:#232428;border-radius:8px;">暂无已配置角色，点击上方「添加角色配置」开始添加</div>';
+        return;
+      }
+
+      var html = '';
+      filtered.forEach(function (item) {
+        var color = item.color || '#60a5fa';
+        var firstChar = escHtml(item.displayName ? item.displayName.charAt(0) : '?');
+        var avatarHtml = '';
+        if (item.imageBlob) {
+          var cacheKey = item.alias + '|' + (item.updatedAt || 0);
+          var url = gridBlobUrlCache[cacheKey];
+          if (!url) {
+            url = URL.createObjectURL(item.imageBlob);
+            gridBlobUrlCache[cacheKey] = url;
+          }
+          avatarHtml = '<img class="dc-avatar-img" src="' + url + '">';
+        } else {
+          avatarHtml = '<div class="dc-avatar-placeholder-card" style="background:' + escHtml(color) + ';">' + firstChar + '</div>';
+        }
+
+        html += [
+          '<div class="dc-avatar-card" data-alias="' + escHtml(item.alias) + '">',
+          '  <button class="dc-btn-del" data-del="' + escHtml(item.alias) + '" title="删除此角色配置">&times;</button>',
+          '  ' + avatarHtml,
+          '  <div style="display:flex;align-items:center;">',
+          '    <span class="dc-avatar-name">' + escHtml(item.displayName) + '</span>',
+          '    <span class="dc-color-dot" style="background:' + escHtml(color) + ';"></span>',
+          '  </div>',
+          '</div>'
+        ].join('\n');
+      });
+      grid.innerHTML = html;
+
+      grid.querySelectorAll('.dc-avatar-card').forEach(function (card) {
+        card.onclick = function (e) {
+          if (e.target.classList.contains('dc-btn-del')) return;
+          var alias = this.getAttribute('data-alias');
+          var targetItem = filtered.find(function (it) { return it.alias === alias; });
+          if (targetItem) openSubModalForEdit(targetItem);
+        };
+      });
+
+      grid.querySelectorAll('[data-del]').forEach(function (btn) {
+        btn.onclick = function (e) {
+          e.stopPropagation();
+          var alias = this.getAttribute('data-del');
+          if (confirm('确定要删除【' + alias + '】的角色配置吗？')) {
+            deleteAvatar(alias).then(function () {
+              renderAvatarGridList();
+            });
+          }
+        };
+      });
+    });
+  }
+
+  function loadGlobalConfigUI() {
+    getConfigVal('style_themeMode', 'dark').then(function (mode) {
+      updateThemeBtnUI(mode);
+    });
+
+    getConfigVal('style_layoutAlign', 'auto').then(function (val) {
+      var el = doc.getElementById('dc-layout-align-select');
+      if (el) el.value = val;
+    });
+
+    getConfigVal('style_narrationAlign', 'left').then(function (val) {
+      var el = doc.getElementById('dc-narration-align-select');
+      if (el) el.value = val;
+    });
+
+    getConfigVal('style_fxAlign', 'center').then(function (val) {
+      var el = doc.getElementById('dc-fx-align-select');
+      if (el) el.value = val;
+    });
+
+    // 圆角：px 总控。旧版本存的是 "50%" 这类百分比 → 回落到新默认 10px（迁移见 migrateVisualDefaults）
+    getConfigVal('style_avatarRadius', '').then(function (rad) {
+      var num = parseInt(rad, 10);
+      if (isNaN(num) || String(rad).indexOf('%') !== -1) num = 10;
+      if (num < 0) num = 0;
+      if (num > 24) num = 24;
+      var slider = doc.getElementById('dc-radius-slider');
+      var label = doc.getElementById('dc-radius-val-label');
+      var preview = doc.getElementById('dc-slider-preview-box');
+      if (slider) slider.value = num;
+      if (label) label.innerText = num + 'px';
+      if (preview) preview.style.borderRadius = num + 'px';
+    });
+
+    // 浓度：1.1.1 起回到原来的 5%（气泡颜色改回 HEX 鲜艳色系，浓度也随之回归）
+    getConfigVal('style_bubbleOpacity', '0.05').then(function (op) {
+      var percent = Math.round(parseFloat(op) * 100);
+      if (isNaN(percent)) percent = 5;
+      var slider = doc.getElementById('dc-opacity-slider');
+      var label = doc.getElementById('dc-opacity-val-label');
+      if (slider) slider.value = percent;
+      if (label) label.innerText = percent + '%';
+    });
+
+    getConfigVal('setting_tripleClickEdit', 'true').then(function (val) {
+      var chk = doc.getElementById('dc-triple-click-edit');
+      if (chk) chk.checked = (val === true || val === 'true');
+    });
+
+    getConfigVal('setting_bubbleTags', '').then(function (val) {
+      var el = doc.getElementById('dc-bubble-tags');
+      if (el) el.value = val || '';
+    });
+
+    getConfigVal('setting_ignoreTags', '').then(function (val) {
+      var el = doc.getElementById('dc-ignore-tags');
+      if (el) el.value = val || '';
+    });
+
+    getConfigVal('style_narrationFontSize', '14').then(function (val) {
+      var slider = doc.getElementById('dc-font-narr-size');
+      var label = doc.getElementById('dc-font-narr-size-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + 'px';
+    });
+
+    getConfigVal('style_narrationLightness', '68').then(function (val) {
+      var slider = doc.getElementById('dc-font-narr-light');
+      var label = doc.getElementById('dc-font-narr-light-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + '%';
+    });
+
+    getConfigVal('style_dialogueFontSize', '16').then(function (val) {
+      var slider = doc.getElementById('dc-font-dial-size');
+      var label = doc.getElementById('dc-font-dial-size-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + 'px';
+    });
+
+    getConfigVal('style_dialogueLightness', '93').then(function (val) {
+      var slider = doc.getElementById('dc-font-dial-light');
+      var label = doc.getElementById('dc-font-dial-light-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + '%';
+    });
+
+    getConfigVal('style_fxFontSize', '15').then(function (val) {
+      var slider = doc.getElementById('dc-font-fx-size');
+      var label = doc.getElementById('dc-font-fx-size-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + 'px';
+    });
+
+    getConfigVal('style_fxLightness', '68').then(function (val) {
+      var slider = doc.getElementById('dc-font-fx-light');
+      var label = doc.getElementById('dc-font-fx-light-label');
+      if (slider) slider.value = val;
+      if (label) label.innerText = val + '%';
+    });
+
+    getConfigVal('style_narrationBold', 'false').then(function (val) {
+      var chk = doc.getElementById('dc-font-narr-bold');
+      if (chk) chk.checked = (val === 'true' || val === true);
+    });
+
+    getConfigVal('style_dialogueBold', 'false').then(function (val) {
+      var chk = doc.getElementById('dc-font-dial-bold');
+      if (chk) chk.checked = (val === 'true' || val === true);
+    });
+
+    getConfigVal('style_fxBold', 'true').then(function (val) {
+      var chk = doc.getElementById('dc-font-fx-bold');
+      if (chk) chk.checked = (val === 'true' || val === true);
+    });
+  }
+
+  function openCropper(dataUrl, callback) {
+    cropState.callback = callback;
+    var img = new Image();
+    img.onload = function () {
+      cropState.img = img;
+      var minSide = Math.min(img.width, img.height);
+      cropState.minScale = 240 / minSide;
+      cropState.scale = cropState.minScale;
+      cropState.offsetX = (240 - img.width * cropState.scale) / 2;
+      cropState.offsetY = (240 - img.height * cropState.scale) / 2;
+
+      var modal = doc.getElementById('dc-crop-modal');
+      modal.style.display = 'flex';
+      doc.getElementById('dc-crop-scale').value = 100;
+      drawCropCanvas();
+    };
+    img.src = dataUrl;
+  }
+
+  function drawCropCanvas() {
+    var canvas = doc.getElementById('dc-crop-canvas');
+    if (!canvas || !cropState.img) return;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 240, 240);
+
+    var w = cropState.img.width * cropState.scale;
+    var h = cropState.img.height * cropState.scale;
+
+    if (cropState.offsetX > 0) cropState.offsetX = 0;
+    if (cropState.offsetY > 0) cropState.offsetY = 0;
+    if (cropState.offsetX + w < 240) cropState.offsetX = 240 - w;
+    if (cropState.offsetY + h < 240) cropState.offsetY = 240 - h;
+
+    ctx.drawImage(cropState.img, cropState.offsetX, cropState.offsetY, w, h);
+  }
+
+  function setupCropperEvents() {
+    var canvas = doc.getElementById('dc-crop-canvas');
+    var scaleInput = doc.getElementById('dc-crop-scale');
+
+    function getPos(e) {
+      if (e.touches && e.touches.length > 0) {
+        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+      return { x: e.clientX, y: e.clientY };
+    }
+
+    function onStart(e) {
+      cropState.isDragging = true;
+      var p = getPos(e);
+      cropState.startX = p.x - cropState.offsetX;
+      cropState.startY = p.y - cropState.offsetY;
+    }
+
+    function onMove(e) {
+      if (cropState.isDragging) {
+        var p = getPos(e);
+        cropState.offsetX = p.x - cropState.startX;
+        cropState.offsetY = p.y - cropState.startY;
+        drawCropCanvas();
+      }
+    }
+
+    function onEnd() {
+      cropState.isDragging = false;
+    }
+
+    canvas.addEventListener('mousedown', onStart);
+    canvas.addEventListener('touchstart', onStart, { passive: true });
+
+    // canvas 是每次重建的新元素，必须重新绑定；document 级监听器只绑一次，避免反复开面板越积越多
+    if (!cropperEventsBound) {
+      cropperEventsBound = true;
+
+      doc.addEventListener('mousemove', onMove);
+      doc.addEventListener('touchmove', onMove, { passive: true });
+
+      doc.addEventListener('mouseup', onEnd);
+      doc.addEventListener('touchend', onEnd);
+    }
+
+    scaleInput.oninput = function () {
+      var factor = parseInt(scaleInput.value, 10) / 100;
+      var oldScale = cropState.scale;
+      cropState.scale = cropState.minScale * factor;
+
+      var cx = 120;
+      var cy = 120;
+      cropState.offsetX = cx - (cx - cropState.offsetX) * (cropState.scale / oldScale);
+      cropState.offsetY = cy - (cy - cropState.offsetY) * (cropState.scale / oldScale);
+
+      drawCropCanvas();
+    };
+
+    doc.getElementById('dc-crop-cancel').onclick = function () {
+      doc.getElementById('dc-crop-modal').style.display = 'none';
+      cropState.img = null;
+    };
+
+    doc.getElementById('dc-crop-confirm').onclick = function () {
+      var canvas = doc.getElementById('dc-crop-canvas');
+      var outCanvas = doc.createElement('canvas');
+      outCanvas.width = 256;
+      outCanvas.height = 256;
+      var outCtx = outCanvas.getContext('2d');
+      outCtx.drawImage(canvas, 0, 0, 240, 240, 0, 0, 256, 256);
+
+      outCanvas.toBlob(function (blob) {
+        if (blob && cropState.callback) {
+          cropState.callback(blob);
+        }
+        doc.getElementById('dc-crop-modal').style.display = 'none';
+        cropState.img = null;
+      }, 'image/png');
+    };
+  }
+
+  function openPanel() {
+    injectUI();
+    renderAvatarGridList();
+    loadPanelConfig();
+    var wrap = doc.getElementById('dc-panel-root-wrap');
+    if (wrap) {
+      wrap.style.display = 'flex';
+      wrap.scrollTop = 0;
+    }
+  }
+
+  /**
+   * 装载面板里的各项配置值。
+   * ⚠️ 这条路径**绝不能依赖任何前置异步步骤**：一旦被挂住，面板就会一直显示 HTML 里的默认值
+   * （表现就是"面板里没打勾 / 滑条都在默认位"，但引擎按已存的值照常工作）—— 踩过这个坑。
+   * 视觉迁移**不在这里**：它在脚本加载时已经跑过了（见文件末尾），绝不能放在这条交互路径上，
+   * 否则用户刚改的值会被迁移的写入盖掉（手机端最容易撞上）。
+   */
+  function loadPanelConfig() {
+    try {
+      loadGlobalConfigUI();
+    } catch (e) {
+      console.warn('[气泡系统] 面板配置装载异常（已忽略，不影响其它功能）:', e);
+    }
+  }
+
+  function findActiveEditor(mesEl) {
+    if (!mesEl) return null;
+    var el = mesEl.querySelector('#curEditTextarea, .mes_edit_textarea, textarea:not(#dcSource):not(.dc-source)');
+    if (el) return el;
+    el = mesEl.querySelector('[contenteditable="true"]');
+    if (el && !el.closest('#dc-panel-root-wrap, #dc-sub-modal, #dc-crop-modal')) return el;
+    return null;
+  }
+
+  function escapeRegex(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function findTargetIndices(text, query) {
+    if (!text || !query) return null;
+    var q = query.trim();
+    if (!q) return null;
+
+    // 1. 精确匹配或空格容错匹配
+    var safeQ = escapeRegex(q).replace(/\s+/g, '\\s+');
+    var reg1 = new RegExp(safeQ, 'i');
+    var match1 = text.match(reg1);
+    if (match1 && match1.index !== undefined) {
+      return { start: match1.index, end: match1.index + match1[0].length };
+    }
+
+    // 2. 剥离 Markdown 强调与特殊标点（* _ ~ ` 📃）后匹配
+    var cleanQ = q.replace(/[*_~`📃]/g, '').trim();
+    if (cleanQ && cleanQ !== q) {
+      var cleanSafe = escapeRegex(cleanQ).replace(/\s+/g, '\\s+');
+      var reg2 = new RegExp(cleanSafe, 'i');
+      var match2 = text.match(reg2);
+      if (match2 && match2.index !== undefined) {
+        return { start: match2.index, end: match2.index + match2[0].length };
+      }
+    }
+
+    // 3. 逐字穿透容错匹配（针对文本中夹杂 Markdown、括号或气泡格式符号）
+    var chars = Array.from(cleanQ || q);
+    if (chars.length > 0 && chars.length <= 100) {
+      var flexPattern = '[*_~`]*' + chars.map(function (ch) {
+        return /\s/.test(ch) ? '\\s+' : escapeRegex(ch);
+      }).join('[:：\\s*_~`]*') + '[*_~`]*';
+      try {
+        var reg3 = new RegExp(flexPattern, 'i');
+        var match3 = text.match(reg3);
+        if (match3 && match3.index !== undefined) {
+          return { start: match3.index, end: match3.index + match3[0].length };
+        }
+      } catch (e) {}
+    }
+
+    // 4. 长文本前缀/核心片段匹配（取前 15-20 字）
+    var sample = (cleanQ || q).replace(/^[^\w\u4e00-\u9fa5]+/, '');
+    if (sample.length > 15) {
+      var prefix = sample.substring(0, 15).trim();
+      if (prefix) {
+        var preSafe = escapeRegex(prefix).replace(/\s+/g, '\\s+');
+        var reg4 = new RegExp(preSafe, 'i');
+        var match4 = text.match(reg4);
+        if (match4 && match4.index !== undefined) {
+          return { start: match4.index, end: match4.index + match4[0].length };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function locateAndScrollTextarea(editorEl, targetText) {
+    if (!editorEl) return;
+
+    try {
+      if (typeof editorEl.scrollIntoView === 'function') {
+        editorEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    } catch (e) {}
+
+    var isTextarea = (editorEl.tagName === 'TEXTAREA' || editorEl.tagName === 'INPUT');
+    var fullText = isTextarea ? (editorEl.value || '') : (editorEl.textContent || '');
+    var matchRes = findTargetIndices(fullText, targetText);
+
+    if (isTextarea) {
+      editorEl.focus();
+      if (matchRes) {
+        editorEl.setSelectionRange(matchRes.start, matchRes.end);
+
+        // 利用镜像 div 计算纵向像素偏移，对齐最佳视野（约 30% 视口）
+        try {
+          var computed = mainWin.getComputedStyle(editorEl);
+          var mirror = mainWin.document.getElementById('__dc_textarea_mirror');
+          if (!mirror) {
+            mirror = mainWin.document.createElement('div');
+            mirror.id = '__dc_textarea_mirror';
+            mirror.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;box-sizing:border-box;left:-9999px;top:-9999px;white-space:pre-wrap;word-wrap:break-word;word-break:break-word;overflow-wrap:break-word;';
+            mainWin.document.body.appendChild(mirror);
+          }
+          mirror.style.width = (editorEl.clientWidth || 300) + 'px';
+          mirror.style.padding = computed.paddingTop + ' ' + computed.paddingRight + ' ' + computed.paddingBottom + ' ' + computed.paddingLeft;
+          mirror.style.font = computed.font;
+          mirror.style.fontSize = computed.fontSize;
+          mirror.style.fontFamily = computed.fontFamily;
+          mirror.style.fontWeight = computed.fontWeight;
+          mirror.style.lineHeight = computed.lineHeight;
+
+          var beforeSel = editorEl.value.substring(0, matchRes.start);
+          mirror.textContent = beforeSel;
+
+          var offsetTop = mirror.offsetHeight;
+          var lineH = parseFloat(computed.lineHeight) || 20;
+          var targetScroll = offsetTop + lineH / 2 - editorEl.clientHeight * 0.3;
+          targetScroll = Math.max(0, targetScroll);
+          var maxScroll = editorEl.scrollHeight - editorEl.clientHeight;
+          if (maxScroll > 0) {
+            targetScroll = Math.min(maxScroll, targetScroll);
+          }
+
+          if (typeof editorEl.scrollTo === 'function') {
+            editorEl.scrollTo({ top: targetScroll, behavior: 'smooth' });
+          } else {
+            editorEl.scrollTop = targetScroll;
+          }
+        } catch (err) {
+          console.warn('[气泡系统] 文本域定位滚动计算异常:', err);
+        }
+      }
+    } else {
+      editorEl.focus();
+    }
+  }
+
+  function triggerMessageEdit(mesEl, targetText) {
+    if (!mesEl) return false;
+
+    // 若当前消息已处于编辑中，直接对现有编辑器进行定位与高亮
+    var activeEditor = findActiveEditor(mesEl);
+    if (activeEditor) {
+      locateAndScrollTextarea(activeEditor, targetText);
+      return true;
+    }
+
+    var editSelectors = [
+      '.mes_edit',
+      '.fa-pencil',
+      '.fa-edit',
+      '[title*="编辑"]',
+      '[title*="Edit"]',
+      '[aria-label*="编辑"]',
+      '[data-action="edit"]'
+    ];
+
+    for (var i = 0; i < editSelectors.length; i++) {
+      var el = mesEl.querySelector(editSelectors[i]);
+      if (el) {
+        var btn = el.closest('button, .mes_button, a') || el;
+        try {
+          var obs = null;
+          var timer = null;
+          var cleanup = function () {
+            if (obs) { obs.disconnect(); obs = null; }
+            if (timer) { clearTimeout(timer); timer = null; }
+          };
+
+          obs = new MutationObserver(function (mutations) {
+            for (var m = 0; m < mutations.length; m++) {
+              if (mutations[m].type === 'childList' && mutations[m].addedNodes.length > 0) {
+                var ed = findActiveEditor(mesEl);
+                if (ed) {
+                  cleanup();
+                  setTimeout(function () {
+                    locateAndScrollTextarea(ed, targetText);
+                  }, 16);
+                  return;
+                }
+              }
+            }
+          });
+
+          timer = setTimeout(function () {
+            cleanup();
+            var ed = findActiveEditor(mesEl);
+            if (ed) {
+              locateAndScrollTextarea(ed, targetText);
+            }
+          }, 3000);
+
+          obs.observe(mesEl, { childList: true, subtree: true });
+
+          btn.click();
+
+          var immediateEd = findActiveEditor(mesEl);
+          if (immediateEd) {
+            cleanup();
+            setTimeout(function () {
+              locateAndScrollTextarea(immediateEd, targetText);
+            }, 16);
+          }
+
+          return true;
+        } catch (e) {}
+      }
+    }
+    return false;
+  }
+
+  function initTripleClickGlobalListener() {
+    if (mainWin.__dc_triple_click_initialized) return;
+    mainWin.__dc_triple_click_initialized = true;
+
+    mainWin.__dc_triggerMessageEdit = triggerMessageEdit;
+
+    mainWin.document.addEventListener('click', function (e) {
+      if (e.detail !== 3) return;
+
+      var cfg = {};
+      try {
+        cfg = JSON.parse(mainWin.localStorage.getItem('dc_config_meta') || '{}');
+      } catch (err) {}
+      // 默认开启，仅显式为 false / 'false' 时关闭
+      if (cfg.setting_tripleClickEdit === false || cfg.setting_tripleClickEdit === 'false') {
+        return;
+      }
+
+      // 忽略输入框、文本域、下拉框、按钮或面板内的点击
+      if (e.target.closest('textarea, input, select, button, .dc-p-modal, #dc-panel-root-wrap, #dc-main-modal, #dc-sub-modal, #dc-crop-modal')) {
+        return;
+      }
+
+      var mesEl = e.target.closest('.mes');
+      if (mesEl) {
+        var targetText = '';
+        try {
+          var sel = mainWin.getSelection ? mainWin.getSelection().toString() : '';
+          if (sel && sel.trim()) {
+            targetText = sel.trim();
+          }
+        } catch (selErr) {}
+        if (!targetText && e.target) {
+          var contentEl = e.target.closest('.mes_text, p, blockquote, span, div');
+          if (contentEl) {
+            targetText = (contentEl.innerText || contentEl.textContent || '').trim();
+          }
+        }
+
+        var handled = triggerMessageEdit(mesEl, targetText);
+        if (handled) {
+          try {
+            var mainSel = mainWin.getSelection ? mainWin.getSelection() : null;
+            if (mainSel) mainSel.removeAllRanges();
+          } catch (err) {}
+        }
+      }
+    }, true);
+  }
+
+  if (typeof eventOn === 'function' && typeof getButtonEvent === 'function') {
+    eventOn(getButtonEvent('气泡管理'), openPanel);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.openBubbleDialogueAdmin = openPanel;
+  }
+
+  initTripleClickGlobalListener();
+
+  // 一次性视觉迁移：**在脚本加载时跑一次**，不要放在面板打开/切 Tab 的路径上。
+  // 教训：曾经在面板打开时跑，它是 8 次连续的读写；用户在迁移进行中改的任何一项，
+  // 都会被迁移随后的写入盖掉（手机端尤其容易撞上，表现为"改了不生效 / 保存不了"）。
+  // 放在这里跑，用户还没机会碰面板，不存在竞争；迁完若有改动就广播重绘一次。
+  migrateVisualDefaults().then(function (changed) {
+    if (!changed) return;
+    try { triggerRestyle(false); } catch (e) {}
+  }).catch(function () {});
+})();

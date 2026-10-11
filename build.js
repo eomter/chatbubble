@@ -50,11 +50,9 @@ fs.writeFileSync(path.join(extDistDir, 'index.js'), extBundleContent, 'utf8');
 
 console.log(`  -> 已生成 manifest.json / index.js / style.css 到仓库根目录（= 扩展目录）`);
 
-// 世界书：插件版（教 AI 按 <content> 格式输出）与脚本版都要用，因此始终产出到仓库根
+// 世界书：教 AI 按 <content> 格式输出
 console.log('\n[2/3] 正在打包世界书...');
 const promptContent = fs.readFileSync(path.join(srcDir, 'world_info', 'prompt.txt'), 'utf8');
-const styleGuidePath = path.join(srcDir, 'world_info', '文风与分镜指导.txt');
-const styleGuideContent = fs.existsSync(styleGuidePath) ? fs.readFileSync(styleGuidePath, 'utf8') : '';
 
 const worldInfoObj = {
   entries: {
@@ -72,26 +70,16 @@ const worldInfoObj = {
       addMemo: true,
       probability: 100,
       useProbability: true
-    },
-    "1": {
-      uid: 1,
-      key: [],
-      keysecondary: [],
-      comment: '文风与分镜指导 - 口语化电影导演式运镜与叙事基调',
-      content: styleGuideContent,
-      constant: true,
-      selective: false,
-      order: 998,
-      position: 4,
-      disable: false,
-      addMemo: true,
-      probability: 100,
-      useProbability: true
     }
+    // 原「条目1 · 文风与分镜指导」已于 2026-10-11 移除。
+    // 原因：该文风指导文本取自他人作品，随仓库分发有侵权风险。
+    // 影响：无功能损失 —— prompt.txt（条目0）已完整覆盖全部标记格式，
+    //      原文件第 3 节那份格式说明本就是 prompt.txt 的重复子集。
+    // 存档：../../chatbubble-archive/world_info/文风与分镜指导.txt
   },
   originalData: {
     name: '气泡对话格式',
-    description: '气泡对话渲染系统的世界书：包含气泡格式规范与分镜文风指导'
+    description: '气泡对话渲染系统的世界书：教 AI 按气泡标记格式输出角色台词'
   }
 };
 const worldInfoPath = path.join(outDir, '世界书-气泡对话格式.json');

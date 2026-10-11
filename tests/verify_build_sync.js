@@ -12,7 +12,6 @@ const parser = fs.readFileSync(base + 'src/engine/parser.js', 'utf8');
 const style = fs.readFileSync(base + 'src/engine/style.css', 'utf8');
 const panel = fs.readFileSync(base + 'src/panel/panel.js', 'utf8');
 const prompt = fs.readFileSync(base + 'src/world_info/prompt.txt', 'utf8');
-const styleGuide = fs.readFileSync(base + 'src/world_info/文风与分镜指导.txt', 'utf8');
 
 let failed = 0;
 function check(label, pass) {
@@ -23,11 +22,12 @@ function note(label) {
   console.log(label);
 }
 
-// ---------- 世界书（插件版与脚本版共用，始终随构建产出）----------
+// ---------- 世界书（教 AI 按格式输出）----------
 const wiJson = JSON.parse(fs.readFileSync(base + '世界书-气泡对话格式.json', 'utf8'));
 check('worldinfo 条目0 (prompt) 一致  :', wiJson.entries['0'] && wiJson.entries['0'].content === prompt);
-check('worldinfo 条目1 (文风指导) 一致:', wiJson.entries['1'] && wiJson.entries['1'].content === styleGuide);
 check('worldinfo 包含信息便签格式规范 :', prompt.includes('【通讯/信息便签】：[发送者(类型):具体内容]'));
+// 「文风与分镜指导」条目已于 2026-10-11 移除（侵权风险），此处断言它不再被产出
+check('worldinfo 已移除文风分镜条目 :', !wiJson.entries['1'] && !JSON.stringify(wiJson).includes('分镜'));
 
 // ---------- 插件版（当前维护版本）：产物即仓库根目录 ----------
 const extDir = base;

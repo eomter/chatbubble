@@ -244,9 +244,11 @@
 }
 /* 方案一：独立徽章底托款（Capsule Badge Plate）
    图标外挂于气泡拐角：左消息挂右下角、右消息挂左下角 —— 正好是尾巴角的对角。
-   1.1.3 起底托是**实心 page 色圆片 + 1px 发丝线**，两者都不随「气泡浓度」变：
-   形状由结构兜住，浓度只作用于云朵着色（见 parser.js buildThoughtBadge）。
-   实心底托同时承担了"切断气泡虚线穿透"的职责，所以 SVG 里那两层遮罩已删除。 */
+   1.1.3 起底托是**半透明中性底 + 1px 发丝线 + 轻投影**，都不随「气泡浓度」变：
+   形状靠结构 + 2px 描边兜住，浓度只作用于云朵着色（见 parser.js buildThoughtBadge）。
+   ⚠️ 底色刻意用 --n-plate（半透明中性）而不是 --n-page（实心主题色）：
+   后者只在主题正好是默认深/浅两色时无缝，灰主题 / 带色主题 / 壁纸背景下会露成一块硬色块。
+   代价是底托不再不透明，气泡虚线会从它下面透出一点 —— 这是换「任何背景都不出色块」的代价。 */
 .cb-root .cb-thought .cb-badge-plate {
   position: absolute !important;
   bottom: -10px !important;
@@ -254,9 +256,9 @@
   width: 22px !important;
   height: 22px !important;
   border-radius: 50% !important;
-  background: var(--n-page, #17181b) !important;
+  background: var(--n-plate, rgba(255, 255, 255, 0.055)) !important;
   border: 1px solid var(--n-hair) !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -267,11 +269,13 @@
   right: auto !important;
   left: -9px !important;
 }
+/* 云朵描边 2px：没有不透明底托时，形状主要靠轮廓撑住（实际值也写在 parser.js 的 path 属性上，
+   这里作为兜底；改宽度记得两处一起改，否则以属性那处为准） */
 .cb-root .cb-thought .cb-badge-plate .cb-ic {
   position: static !important;
   width: 13.5px !important;
   height: 13.5px !important;
-  stroke-width: 1.3px !important;
+  stroke-width: 2px !important;
   display: block !important;
   flex: 0 0 auto !important;
 }

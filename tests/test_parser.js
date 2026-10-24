@@ -183,8 +183,10 @@ function renderThoughtHtml(opacity) {
   return root.innerHTML;
 }
 // 从渲染结果里抠出：气泡虚线边框 / 云朵路径的填充与描边 / 右上角圆点
+// 注意：只锚定 "fill=… stroke=…"，故意不锚 stroke-width —— 描边宽度会随设计调整，
+// 不该连累这条"颜色必须吻合"的断言（宽度另有 style.css 与人工检查负责）。
 function extractThoughtColors(html) {
-  const path = html.match(/fill="(rgba\([^)]+\))" stroke="(rgba\([^)]+\))" stroke-width="1\.3"/) || [];
+  const path = html.match(/fill="(rgba\([^)]+\))" stroke="(rgba\([^)]+\))"/) || [];
   return {
     border: (html.match(/border:1\.3px dashed (rgba\([^)]+\)) !important/) || [])[1] || '',
     cloudFill: path[1] || '',

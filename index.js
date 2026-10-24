@@ -379,8 +379,10 @@
     var op = (typeof opacity === 'number') ? opacity : parseFloat(opacity || 0.05);
     if (isNaN(op)) op = 0.05;
     // 1.1.3 起：云朵着色 = 0.30 + 2.0 × 浓度（封顶 1）。
-    // 底托的"结构"（实心 page 色圆片 + 1px 发丝线，见 style.css）**不随浓度变** ——
-    // 形状永远由底托兜住，浓度只负责颜色深浅；这样低浓度时云朵也不会淡成一团幽灵。
+    // 底托的"结构"（半透明中性底 + 1px 发丝线 + 轻投影，见 style.css）**不随浓度变** ——
+    // 形状由底托 + 2px 描边兜住，浓度只负责颜色深浅；这样低浓度时云朵也不会淡成一团幽灵。
+    // ⚠️ 底托刻意**不用** --n-page 实心色：那个 token 只有"主题正好是默认深/浅两色"时才无缝，
+    //    灰主题、带色主题、壁纸背景下会露成一块硬色块（1.1.3 第一版踩过，2026-10-24 改回半透明）。
     // 浓度 ≤ 0 时整体不渲染（不喜欢云朵的人可以靠滑条彻底关掉）。
     // ⚠️ 这里的 0.30 是**成心设计的截距**，不是当年那个"偷偷加的最低保底"：
     //    旧问题是保底让滑条数值与实际透明度对不上；现在公式写死在这一行、0 档仍然整体消失，
@@ -389,7 +391,7 @@
     var cloudColor = hex2rgba(color, Math.min(1, 0.30 + 2.0 * op));
     return '<span class="cb-badge-plate">' +
       '<svg class="cb-ic" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="' + cloudColor + '" stroke="' + cloudColor + '" stroke-width="1.3"/>' +
+        '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="' + cloudColor + '" stroke="' + cloudColor + '" stroke-width="2"/>' +
         '<circle cx="18.6" cy="12.4" r="1.6" fill="' + cloudColor + '"/>' +
       '</svg>' +
     '</span>';

@@ -29,7 +29,7 @@ const panelJsContent = fs.readFileSync(path.join(srcDir, 'panel', 'panel.js'), '
 console.log('=== 气泡渲染 · 构建 ===');
 console.log('模式：' + (BUILD_SCRIPT_VERSION ? '插件版 + 脚本版（--script）' : '仅插件版（脚本版已暂停维护）') + '\n');
 
-console.log('[1/3] 正在打包酒馆原生插件 (ChatBubble Extension)...');
+console.log('[1/4] 正在打包酒馆原生插件 (ChatBubble Extension)...');
 const extDistDir = outDir;
 
 // 1. 复制 manifest.json（务必剥掉 UTF-8 BOM，勿改回 copyFileSync）
@@ -51,7 +51,7 @@ fs.writeFileSync(path.join(extDistDir, 'index.js'), extBundleContent, 'utf8');
 console.log(`  -> 已生成 manifest.json / index.js / style.css 到仓库根目录（= 扩展目录）`);
 
 // 世界书：教 AI 按 <content> 格式输出
-console.log('\n[2/3] 正在打包世界书...');
+console.log('\n[2/4] 正在打包世界书...');
 const promptContent = fs.readFileSync(path.join(srcDir, 'world_info', 'prompt.txt'), 'utf8');
 
 const worldInfoObj = {
@@ -86,8 +86,30 @@ const worldInfoPath = path.join(outDir, '世界书-气泡对话格式.json');
 fs.writeFileSync(worldInfoPath, JSON.stringify(worldInfoObj, null, 2), 'utf8');
 console.log(`  -> 已生成 ${worldInfoPath}`);
 
+// ---------- [3/4] 本机安装包（不随仓库分发，供直接拖进酒馆）----------
+//
+// 产物本身就在仓库根（= 扩展目录，理由见文件开头），但根目录同时躺着 src/ / tests/ / build.js
+// 这些开发文件，从那里挑文件容易挑错、也容易漏。所以额外打一份"只含安装所需文件"的副本，
+// 放在仓库外的 ../chatbubble-archive/dist/，拖拽路径一目了然：
+//   dist/chatbubble/             → 整个文件夹拖进 SillyTavern/public/scripts/extensions/third-party/
+//   dist/世界书-气泡对话格式.json  → 拖进酒馆的「世界信息 (World Info)」面板
+// 每次构建都整目录重建，所以这份副本不可能与仓库产物脱节
+// （万一忘了构建，verify_build_sync.js 会先在仓库根产物上报错）。
+console.log('\n[3/4] 正在生成本机安装包（供拖进酒馆，不随仓库分发）...');
+const installDir = path.join(baseDir, '..', 'chatbubble-archive', 'dist');
+const installPluginDir = path.join(installDir, 'chatbubble');
+fs.rmSync(installDir, { recursive: true, force: true });   // 整目录重建，避免改名后的旧文件残留
+fs.mkdirSync(installPluginDir, { recursive: true });
+fs.writeFileSync(path.join(installPluginDir, 'manifest.json'), manifestContent, 'utf8');
+fs.writeFileSync(path.join(installPluginDir, 'style.css'), styleContent, 'utf8');
+fs.writeFileSync(path.join(installPluginDir, 'index.js'), extBundleContent, 'utf8');
+fs.writeFileSync(path.join(installDir, '世界书-气泡对话格式.json'), JSON.stringify(worldInfoObj, null, 2), 'utf8');
+console.log(`  -> 已生成 ${installDir}`);
+console.log('     · chatbubble\\  → 整个文件夹拖进 extensions/third-party/');
+console.log('     · 世界书-气泡对话格式.json  → 拖进酒馆的「世界信息」面板');
+
 // 脚本版（正则 + 助手脚本）：默认跳过
-console.log('\n[3/3] 脚本版产物（正则 / 酒馆助手脚本）...');
+console.log('\n[4/4] 脚本版产物（正则 / 酒馆助手脚本）...');
 if (!BUILD_SCRIPT_VERSION) {
   console.log('  -> 已暂停维护，跳过。产物归档见 ../chatbubble-archive/change record/script (pause)/');
   console.log('  -> 需要重新生成时：node build.js --script');

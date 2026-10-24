@@ -87,7 +87,7 @@ SillyTavern/public/scripts/extensions/third-party/chatbubble/
 
 情绪词用 **2 个汉字**即可，引擎会自动归类上色（`温柔` `愤怒` `害羞` `忐忑` `沉思` `悲伤` `恐惧` `惊讶` `平静`……）；认不出的词会显示为灰色胶囊，不影响阅读。
 
-> 完整语法、渲染规则、设计规范见 **[开发文档](docs/开发文档.md)**。
+> 模型的输出会整段包裹在 `<content>` 与 `</content>` 之间，这是世界书教给它的；扩展只渲染这一段，其余正文原样保留。
 
 ---
 
@@ -102,9 +102,12 @@ SillyTavern/public/scripts/extensions/third-party/chatbubble/
 **手机上插件「消失」？**
 `manifest.json` **不能带 UTF-8 BOM**。带 BOM 时旧版酒馆前端会既不加载也不报错。本仓库的构建脚本已强制剥离；若你手动改过该文件，用 VS Code 一类默认无 BOM 的编辑器保存，别用 Windows 记事本。
 
+**气泡渲染得不对 / 某一条没渲染？**
+先确认那条消息里确实有 `<content>…</content>`（或你在控制台里改过的渲染标签），再看是否有其它插件同时改动了同一条消息。
+
 ---
 
-## 📂 目录结构
+## 📂 仓库里都有什么
 
 本仓库**根目录就是扩展目录**（这是「粘贴链接即装」的前提）：
 
@@ -113,13 +116,24 @@ SillyTavern/public/scripts/extensions/third-party/chatbubble/
 ├── index.js               ← 自包含插件包（解析引擎 + 控制台 + 生命周期）
 ├── style.css
 ├── 世界书-气泡对话格式.json  ← 导入酒馆世界信息面板
-├── src/                   ← 源码（parser / panel / extension / world_info）
+├── src/                   ← 源码（解析引擎 / 面板 / 插件入口 / 世界书条目）
 ├── tests/                 ← 回归测试
-├── build.js               ← 由 src/ 生成上述产物
-└── docs/开发文档.md        ← 完整开发文档
+├── build.js               ← 由 src/ 生成上面的产物
+└── README.md              ← 本文
 ```
 
-改动源码后跑 `node build.js` 重新生成产物，再跑 `node tests/run_all.js` 验证。
+根目录的四个文件是**构建产物**，由 `src/` 打包生成；`src/` 才是唯一需要改动源码的地方。装扩展只需要前面三个（`manifest.json` / `index.js` / `style.css`），世界书单独导入。酒馆从链接安装时会把整个仓库克隆到 `extensions/third-party/<仓库名>/`，并只在该目录**根部**找 `manifest.json`，所以产物必须留在根目录，不能挪进子目录。
+
+### 🛠 自己改源码（可选，装扩展不需要）
+
+```bash
+node build.js           # 由 src/ 重新生成根目录的四个产物
+node tests/run_all.js   # 跑全部回归测试
+```
+
+> 改完 `src/` 一定要重新构建，否则根目录的产物还是旧的。
+>
+> `build.js` 会强制剥掉 `manifest.json` 的 UTF-8 BOM（别改回直接复制）。Windows 上也可以直接跑 `build.ps1`。
 
 ---
 

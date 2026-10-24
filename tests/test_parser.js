@@ -172,29 +172,31 @@ if (splitLines.length === 3 &&
   process.exit(1);
 }
 
-// 12. 内心话气泡 ☁ 图标颜色动态跟随气泡底色滑块（style_bubbleOpacity），且与气泡虚线边框**同色同透明度**
-//    红线：整条链路（虚线边框 / 底托描边 / 云朵）**不许有任何保底** —— 曾经保底 0.35/0.45，
-//    导致滑条值与实际透明度对不上；现在透明度 = 浓度×2.4，滑条为 0 时云朵与徽章整体不渲染
+// 12. 内心话 ☁ 云朵着色 = 0.30 + 2.0 × 浓度（封顶 1）；气泡边框 = 浓度 × 2.4
+//    1.1.3 起底托改为**实心 page 色圆片 + 1px 发丝线**（结构不随浓度变，见 style.css）：
+//    云朵形状靠底托兜住，浓度只负责颜色深浅 —— 低浓度时也不会淡成幽灵云。
+//    ⚠️ 0.30 是**成心设计的截距**，不是当年那个"偷偷加的最低保底"：它写死在公式里，
+//       且浓度 ≤ 0 时整个徽章仍不渲染（"不喜欢就关掉"这条没丢）。
 function renderThoughtHtml(opacity) {
   const root = { innerHTML: '', dataset: {}, querySelectorAll: function () { return []; } };
   processText(root, { value: '非白(沉思)::这是一段内心独白。' }, { style_bubbleOpacity: opacity }, {});
   return root.innerHTML;
 }
-// 从渲染结果里抠出三处颜色：气泡虚线边框 / 徽章底托描边 / 云朵图标
+// 从渲染结果里抠出：气泡虚线边框 / 云朵路径的填充与描边 / 右上角圆点
 function extractThoughtColors(html) {
+  const path = html.match(/fill="(rgba\([^)]+\))" stroke="(rgba\([^)]+\))" stroke-width="1\.3"/) || [];
   return {
     border: (html.match(/border:1\.3px dashed (rgba\([^)]+\)) !important/) || [])[1] || '',
-    ring: (html.match(/cb-badge-plate" style="border:1\.3px solid (rgba\([^)]+\)) !important/) || [])[1] || '',
-    icon: (html.match(/stroke="(rgba\([^)]+\))" stroke-width="1\.3"/) || [])[1] || ''
+    cloudFill: path[1] || '',
+    cloudStroke: path[2] || '',
+    dot: (html.match(/<circle cx="18\.6" cy="12\.4" r="1\.6" fill="(rgba\([^)]+\))"/) || [])[1] || ''
   };
 }
 function rgbaAlpha(s) {
   const m = String(s).match(/rgba\([^)]+,([\d.]+)\)/);
   return m ? parseFloat(m[1]) : NaN;
 }
-function cloudsMatch(c) {
-  return c.ring && c.ring === c.icon;
-}
+const cloudAlpha = (op) => Math.min(1, 0.30 + 2.0 * op);
 const thoughtHtml18 = renderThoughtHtml('0.18');
 const thoughtColors18 = extractThoughtColors(thoughtHtml18);
 const thoughtHtml05 = renderThoughtHtml('0.05');
@@ -202,15 +204,20 @@ const thoughtColors05 = extractThoughtColors(thoughtHtml05);
 const thoughtHtmlZero = renderThoughtHtml('0');
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 if (thoughtHtml18.includes('cb-badge-plate') &&
-    thoughtHtml18.includes('0.18') &&
     thoughtHtml18.includes('border:1.3px dashed') &&
     near(rgbaAlpha(thoughtColors18.border), 0.18 * 2.4) &&
-    cloudsMatch(thoughtColors18) && near(rgbaAlpha(thoughtColors18.ring), 0.18 * 3.2) &&
+    near(rgbaAlpha(thoughtColors18.cloudFill), cloudAlpha(0.18)) &&
+    thoughtColors18.cloudFill === thoughtColors18.cloudStroke &&
+    thoughtColors18.cloudFill === thoughtColors18.dot &&
     near(rgbaAlpha(thoughtColors05.border), 0.05 * 2.4) &&
-    cloudsMatch(thoughtColors05) && near(rgbaAlpha(thoughtColors05.ring), 0.05 * 3.2) &&
+    near(rgbaAlpha(thoughtColors05.cloudFill), cloudAlpha(0.05)) &&
+    thoughtColors05.cloudFill === thoughtColors05.dot &&
+    // 底托改为结构着色：不得再内联 border/background，也不再需要 SVG 里的 --n-page 遮罩层
+    thoughtHtml18.includes('<span class="cb-badge-plate">') &&
+    !thoughtHtml18.includes('var(--n-page') &&
     !thoughtHtmlZero.includes('cb-badge-plate') &&
     thoughtHtmlZero.includes('border:1.3px dashed rgba(74,222,128,0) ')) {
-  console.log('✓ 内心话 ☁ 云朵透明度 = 浓度×3.2、边框 = 浓度×2.4 无保底（0.18/0.05 精确吻合，滑条为 0 时徽章整体消失）测试通过');
+  console.log('✓ 内心话 ☁ 云朵 = 0.30+2.0×浓度、边框 = 浓度×2.4（0.18/0.05 精确吻合，0 档徽章整体消失）测试通过');
 } else {
   console.error('✗ 内心话气泡 ☁ 动态底色测试失败', { at018: thoughtColors18, at005: thoughtColors05, htmlZero: thoughtHtmlZero.slice(0, 400) });
   process.exit(1);

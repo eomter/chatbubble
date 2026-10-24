@@ -369,29 +369,25 @@
     }
   }
 
-  /** 内心话的图标：方案一 独立徽章底托款（22px 实体圆底、发丝描边、高亮云朵） */
-  var ICON_THOUGHT = '<span class="cb-badge-plate">' +
-    '<svg class="cb-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z"/>' +
-      '<circle cx="18.6" cy="12.4" r="1.6" fill="currentColor"/>' +
-    '</svg>' +
-  '</span>';
+  // （此处原有 ICON_THOUGHT 静态标记，2026-10-24 随云朵改版删除：
+  //   它是没人引用的死代码，真正的徽章一律由下面的 buildThoughtBadge 动态生成。）
 
   function buildThoughtBadge(color, opacity) {
     var op = (typeof opacity === 'number') ? opacity : parseFloat(opacity || 0.05);
     if (isNaN(op)) op = 0.05;
-    // 云朵实心填充、1.3px 实线轮廓，与 1.3px 外框圆圈统一取同一个透明度（描边 = 浓度×3.2）。
-    // 无任何保底：透明度严格跟随「气泡浓度」滑条，滑条为 0 时云朵与圆圈一起完全隐藏。
+    // 1.1.3 起：云朵着色 = 0.30 + 2.0 × 浓度（封顶 1）。
+    // 底托的"结构"（实心 page 色圆片 + 1px 发丝线，见 style.css）**不随浓度变** ——
+    // 形状永远由底托兜住，浓度只负责颜色深浅；这样低浓度时云朵也不会淡成一团幽灵。
+    // 浓度 ≤ 0 时整体不渲染（不喜欢云朵的人可以靠滑条彻底关掉）。
+    // ⚠️ 这里的 0.30 是**成心设计的截距**，不是当年那个"偷偷加的最低保底"：
+    //    旧问题是保底让滑条数值与实际透明度对不上；现在公式写死在这一行、0 档仍然整体消失，
+    //    改公式时同步改 tests/test_parser.js 用例 12 即可。
     if (op <= 0) return '';
-    var lineColor = hex2rgba(color, Math.min(1, op * 3.2));
-    return '<span class="cb-badge-plate" style="border:1.3px solid ' + lineColor + ' !important; background:transparent !important;">' +
+    var cloudColor = hex2rgba(color, Math.min(1, 0.30 + 2.0 * op));
+    return '<span class="cb-badge-plate">' +
       '<svg class="cb-ic" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">' +
-        // 遮罩底垫：用实体背景色切断下方穿过的气泡虚线与背景，确保云朵内部不透出背后杂线
-        '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="var(--n-page, #17181b)" stroke="none"/>' +
-        '<circle cx="18.6" cy="12.4" r="1.6" fill="var(--n-page, #17181b)" stroke="none"/>' +
-        // 动态着色层：实心填充与 1.3px 描边，严格跟随面板浓度动态变动
-        '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="' + lineColor + '" stroke="' + lineColor + '" stroke-width="1.3"/>' +
-        '<circle cx="18.6" cy="12.4" r="1.6" fill="' + lineColor + '"/>' +
+        '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="' + cloudColor + '" stroke="' + cloudColor + '" stroke-width="1.3"/>' +
+        '<circle cx="18.6" cy="12.4" r="1.6" fill="' + cloudColor + '"/>' +
       '</svg>' +
     '</span>';
   }

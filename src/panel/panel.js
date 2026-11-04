@@ -14,9 +14,11 @@
   var doc = mainWin.document;
 
   var DB_NAME = 'SimpleBubbleDialogue';
-  var DB_VERSION = 1;
+  // v2（1.1.4）：新增 fonts 仓库，用来存用户上传的本地字体文件
+  var DB_VERSION = 2;
   var ST_AV = 'avatars';
   var ST_CF = 'config';
+  var ST_FT = 'fonts';
 
   var dbPromise = null;
 
@@ -31,6 +33,9 @@
         }
         if (!db.objectStoreNames.contains(ST_CF)) {
           db.createObjectStore(ST_CF, { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains(ST_FT)) {
+          db.createObjectStore(ST_FT, { keyPath: 'id' });
         }
       };
       req.onsuccess = function (e) {
@@ -251,6 +256,135 @@
     });
   }
 
+  /* ============================================================================
+     全局字体（1.1.4）
+     只做一件事：往聊天文档注入一段 @font-face + 一条 .cb-root 的 font-family 规则。
+       · 在线 = 字体文件直链（http/https）
+       · 本地 = 用户上传的文件（Blob 存 IndexedDB，运行时转 blob: URL）
+     撤销时把注入的 <style> 整个移除，回到 style.css 的默认字体栈。
+     ⚠️ 面板脚本在加载时就会跑一次 bootstrap，所以**不打开面板也能生效**。
+     ============================================================================ */
+  var FONT_STYLE_ID = 'dc-user-font-style';
+  var FONT_FAMILY = 'CBUserFont';
+  var FONT_DEFAULT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  var localFontBlobUrl = null;
+
+  function removeUserFontStyle() {
+    try {
+      var el = doc.getElementById(FONT_STYLE_ID);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    } catch (e) {}
+  }
+
+  function applyUserFontSrc(src) {
+    removeUserFontStyle();
+    if (!src) return;
+    // 只接受 http(s) / blob / data，并把引号括号空白挡掉，避免把注入点撑破
+    var safe = String(src).trim().replace(/["'()\s]/g, '');
+    if (!/^(https?:\/\/|blob:|data:)/i.test(safe)) {
+      console.warn('[气泡系统] 字体地址不被接受（需以 http(s):// 、blob: 或 data: 开头）:', src);
+      return;
+    }
+    var st = doc.createElement('style');
+    st.id = FONT_STYLE_ID;
+    // body .cb-root 的特异性高于 style.css 里的 .cb-root，且都是 !important，确保覆盖默认字体栈
+    st.textContent =
+      '@font-face{font-family:"' + FONT_FAMILY + '";src:url("' + safe + '");font-display:swap;}' +
+      'body .cb-root{font-family:"' + FONT_FAMILY + '",' + FONT_DEFAULT_STACK + ' !important;}';
+    (doc.head || doc.documentElement).appendChild(st);
+  }
+
+  function readConfigMeta() {
+    try {
+      var raw = localStorage.getItem('dc_config_meta');
+      if (!raw && mainWin && mainWin.localStorage) raw = mainWin.localStorage.getItem('dc_config_meta');
+      return JSON.parse(raw || '{}');
+    } catch (e) { return {}; }
+  }
+
+  function saveFontBlob(blob, name) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([ST_FT], 'readwrite');
+        tx.objectStore(ST_FT).put({ id: 'user-font', blob: blob, name: name || '', updatedAt: Date.now() });
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function (e) { reject(e); };
+      });
+    });
+  }
+
+  function loadFontBlob() {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction([ST_FT], 'readonly');
+        var req = tx.objectStore(ST_FT).get('user-font');
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      });
+    }).catch(function () { return null; });
+  }
+
+  /**
+   * 一行布局的显隐切换：在线 → 显示 URL 框；本地 → 显示「选择文件」+ 文件名 + 清除。
+   * 「跟随默认」不再是选项 —— 在线留空 / 本地没选文件，都等于回到默认字体。
+   */
+  var currentFontFileName = '';
+
+  function syncFontRow() {
+    var modeSel = doc.getElementById('dc-font-mode');
+    var urlInput = doc.getElementById('dc-font-url');
+    var chooseBtn = doc.getElementById('dc-font-choose-btn');
+    var clearBtn = doc.getElementById('dc-font-clear-btn');
+    var hint = doc.getElementById('dc-font-hint');
+    var online = !modeSel || modeSel.value !== 'local';
+
+    // 中间那一格：两个控件**互斥**，永远只显示一个
+    if (urlInput) urlInput.style.display = online ? '' : 'none';
+    if (chooseBtn) chooseBtn.style.display = online ? 'none' : '';
+
+    var hasSource = online ? !!(urlInput && urlInput.value.trim()) : !!currentFontFileName;
+    if (clearBtn) clearBtn.style.display = hasSource ? '' : 'none';
+
+    if (hint) {
+      // 文案尽量短（手机上窄）：三种状态各一句
+      if (online) hint.textContent = '留空即使用默认字体。在线需填写字体文件直链。';
+      else if (currentFontFileName) hint.textContent = '当前字体 ' + currentFontFileName + '，点 ✕ 清除。';
+      else hint.textContent = '未选择字体。';
+    }
+  }
+
+  function deleteFontBlob() {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction([ST_FT], 'readwrite');
+        tx.objectStore(ST_FT).delete('user-font');
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { resolve(); };
+      });
+    }).catch(function () {});
+  }
+
+  function applyFontByMode(mode) {
+    if (mode === 'online') {
+      var url = readConfigMeta().font_url || '';
+      if (!url) { removeUserFontStyle(); return Promise.resolve(); }
+      applyUserFontSrc(url);
+      return Promise.resolve();
+    }
+    if (mode === 'local') {
+      return loadFontBlob().then(function (rec) {
+        if (!rec || !rec.blob) { removeUserFontStyle(); return; }
+        try {
+          if (localFontBlobUrl) URL.revokeObjectURL(localFontBlobUrl);
+          localFontBlobUrl = URL.createObjectURL(rec.blob);
+        } catch (e) { return; }
+        applyUserFontSrc(localFontBlobUrl);
+      }).catch(function () {});
+    }
+    removeUserFontStyle();
+    return Promise.resolve();
+  }
+
   function showToast(msg) {
     try {
       var t = (mainWin.toastr || (mainWin.SillyTavern && mainWin.SillyTavern.toastr));
@@ -405,6 +539,14 @@
       '.dc-input-row { display: flex !important; gap: 8px !important; align-items: center !important; flex-wrap: wrap !important; }',
       '.dc-hint { color: #6f7680 !important; font-size: 11.5px !important; line-height: 1.5 !important; margin-top: 5px !important; }',
       '.dc-input { flex: 1 1 180px !important; min-width: 0 !important; background: #15161a !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 10px !important; padding: 7px 10px !important; color: #eceef1 !important; font-size: 13px !important; box-sizing: border-box !important; }',
+  /* 全局字体那一行：三格固定布局。
+     · 下拉固定宽度；
+     · 中间那格（输入框 / 选择按钮）在两种模式下都吃满剩余宽度，这样切换时不会"往左挤"；
+     · 按钮的内边距对齐 .dc-input 的 7px，否则两者高度差 2px（.dc-btn-secondary 是 6px）。
+     .dc-input 自带 flex: 1 1 180px !important，必须用 id 选择器（特异性更高）才改得动。 */
+  '#dc-font-mode { flex: 0 0 auto !important; width: 80px !important; }',
+  '#dc-font-url { flex: 1 1 auto !important; min-width: 0 !important; }',
+  '#dc-font-choose-btn { flex: 1 1 auto !important; min-width: 0 !important; padding: 7px 10px !important; font-size: 13px !important; text-align: center !important; }',
       '.dc-select { flex: 1 1 180px !important; min-width: 0 !important; background: #15161a !important; border: 1px solid rgba(255,255,255,0.09) !important; border-radius: 10px !important; padding: 8px 12px !important; color: #eceef1 !important; font-size: 13px !important; box-sizing: border-box !important; }',
       '.dc-btn-add-primary { width: 100% !important; max-width: 320px !important; margin: 0 auto !important; background: #6ea8fe !important; color: #12141a !important; border: none !important; border-radius: 10px !important; padding: 10px 18px !important; font-weight: 700 !important; font-size: 14px !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 6px !important; transition: all 0.15s ease !important; }',
       '.dc-btn-add-primary:hover { background: #4f8fe8 !important; }',
@@ -559,6 +701,21 @@
       '        <span id="dc-fold-font-icon" style="color:#949ba4;font-size:12px;">▼ 展开</span>',
       '      </div>',
       '      <div class="dc-fold-body dc-hidden" id="dc-fold-font-body" style="padding:0 14px 14px 14px;display:flex;flex-direction:column;gap:12px;">',
+      '        <!-- 全局字体（1.1.4）：一行搞定 —— 左边选在线/本地，右边是对应的来源 -->',
+      '        <div style="background:#232428;padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:8px;">',
+      '          <span style="font-weight:600;color:#f2f3f5;">🔠 全局字体</span>',
+      '          <div style="display:flex;align-items:center;gap:8px;">',
+      '            <select id="dc-font-mode" class="dc-input" style="width:80px;">',
+      '              <option value="online">在线</option>',
+      '              <option value="local">本地</option>',
+      '            </select>',
+      '            <input type="text" id="dc-font-url" class="dc-input" style="flex:1 1 auto;min-width:0;" placeholder="字体直链 https://.../font.woff2">',
+      '            <button class="dc-btn-secondary" id="dc-font-choose-btn" style="display:none;flex:0 0 auto;font-size:12px;padding:4px 12px;white-space:nowrap;">📂 选择字体文件</button>',
+      '            <button id="dc-font-clear-btn" title="清除字体（回到默认）" style="display:none;flex:0 0 auto;background:transparent;border:0;color:#949ba4;cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;">✕</button>',
+      '            <input type="file" id="dc-font-file-input" accept=".woff2,.woff,.ttf,.otf" style="display:none;">',
+      '          </div>',
+      '          <div class="dc-hint" id="dc-font-hint">留空即使用默认字体。在线需填写字体文件直链。</div>',
+      '        </div>',
       '        <!-- 旁白字体 -->',
       '        <div style="background:#232428;padding:12px;border-radius:6px;display:flex;flex-direction:column;gap:10px;">',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
@@ -636,6 +793,15 @@
       '            </label>',
       '          </div>',
       '          <div class="dc-hint">在气泡上连点 3 次，直接进入该楼层编辑</div>',
+      '        </div>',
+      '        <div>',
+      '          <div style="display:flex;justify-content:space-between;align-items:center;">',
+      '            <span style="font-weight:600;color:#f2f3f5;font-size:13px;">👀 启用渲染</span>',
+      '            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:#dcddde;">',
+      '              <input type="checkbox" id="dc-render-enabled" style="cursor:pointer;width:15px;height:15px;" checked> 开启',
+      '            </label>',
+      '          </div>',
+      '          <div class="dc-hint">暂时开关插件的气泡渲染；其它功能正常启用。</div>',
       '        </div>',
       '        <div>',
       '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🎯 渲染标签</span>',
@@ -1064,6 +1230,98 @@
       };
     }
 
+    /* ---------------- 全局字体（1.1.4） ----------------
+       一行布局：左选来源（在线 / 本地），右给对应控件。
+       没有「跟随默认」选项 —— 在线留空、或本地没选文件，就等于用默认字体。 */
+    var fontModeSel = doc.getElementById('dc-font-mode');
+    var fontUrlInput = doc.getElementById('dc-font-url');
+    var fontFileInput = doc.getElementById('dc-font-file-input');
+    var fontChooseBtn = doc.getElementById('dc-font-choose-btn');
+    var fontClearBtn = doc.getElementById('dc-font-clear-btn');
+
+    if (fontModeSel) {
+      fontModeSel.onchange = function () {
+        syncFontRow();
+        setConfigVal('font_mode', fontModeSel.value);
+        applyFontByMode(fontModeSel.value);
+        triggerRestyle(false);
+      };
+    }
+
+    if (fontUrlInput) {
+      // 停顿 600ms 再应用，避免每敲一个字符就注入一次 @font-face
+      var fontUrlTimer = null;
+      fontUrlInput.oninput = function () {
+        syncFontRow();
+        if (fontUrlTimer) clearTimeout(fontUrlTimer);
+        fontUrlTimer = setTimeout(function () {
+          setConfigVal('font_url', fontUrlInput.value.trim());
+          if (!fontModeSel || fontModeSel.value === 'online') {
+            applyUserFontSrc(fontUrlInput.value.trim());   // 空串 → 移除注入，回到默认字体
+            triggerRestyle(false);
+          }
+        }, 600);
+      };
+    }
+
+    if (fontChooseBtn && fontFileInput) {
+      fontChooseBtn.onclick = function () { fontFileInput.click(); };
+      fontFileInput.onchange = function () {
+        var f = fontFileInput.files && fontFileInput.files[0];
+        fontFileInput.value = '';
+        if (!f) return;
+        if (!/\.(woff2?|ttf|otf)$/i.test(f.name)) {
+          showToast('请选择 .woff2 / .woff / .ttf / .otf 字体文件');
+          return;
+        }
+        saveFontBlob(f, f.name)
+          .then(function () { return setConfigVal('font_file_name', f.name); })
+          .then(function () { return setConfigVal('font_mode', 'local'); })
+          .then(function () {
+            currentFontFileName = f.name;
+            if (fontModeSel) fontModeSel.value = 'local';
+            syncFontRow();
+            return applyFontByMode('local');
+          })
+          .then(function () {
+            triggerRestyle(false);
+            showToast('字体已应用：' + f.name);
+          })
+          .catch(function (e) {
+            console.warn('[气泡系统] 字体文件保存失败:', e);
+            showToast('字体文件保存失败，换一个文件试试');
+          });
+      };
+    }
+
+    if (fontClearBtn) {
+      fontClearBtn.onclick = function () {
+        var online = !fontModeSel || fontModeSel.value !== 'local';
+        if (online) {
+          if (fontUrlInput) fontUrlInput.value = '';
+          setConfigVal('font_url', '');
+        } else {
+          currentFontFileName = '';
+          setConfigVal('font_file_name', '');
+          deleteFontBlob();
+        }
+        removeUserFontStyle();
+        syncFontRow();
+        triggerRestyle(false);
+      };
+    }
+
+    syncFontRow();
+
+    /* ---------------- 启用渲染（1.1.4） ---------------- */
+    var renderEnabledChk = doc.getElementById('dc-render-enabled');
+    if (renderEnabledChk) {
+      renderEnabledChk.onchange = function () {
+        setConfigVal('setting_renderEnabled', renderEnabledChk.checked ? 'true' : 'false');
+        triggerRestyle(false);
+      };
+    }
+
     setupCropperEvents();
   }
 
@@ -1233,6 +1491,29 @@
 
     getConfigVal('setting_tripleClickEdit', 'true').then(function (val) {
       var chk = doc.getElementById('dc-triple-click-edit');
+      if (chk) chk.checked = (val === true || val === 'true');
+    });
+
+    // 全局字体（1.1.4）：一次性读完三件事再应用，避免三次重注入。
+    // 老配置里的 'default' 一律显示成 'online'（在线留空 = 默认字体）。
+    Promise.all([
+      getConfigVal('font_mode', 'online'),
+      getConfigVal('font_url', ''),
+      getConfigVal('font_file_name', '')
+    ]).then(function (vals) {
+      var mode = (vals[0] === 'local') ? 'local' : 'online';
+      var sel = doc.getElementById('dc-font-mode');
+      var urlEl = doc.getElementById('dc-font-url');
+      if (sel) sel.value = mode;
+      if (urlEl) urlEl.value = vals[1] || '';
+      currentFontFileName = vals[2] || '';
+      try { syncFontRow(); } catch (e) {}
+      try { applyFontByMode(mode); } catch (e) {}
+    }).catch(function () {});
+
+    // 启用渲染（1.1.4）
+    getConfigVal('setting_renderEnabled', 'true').then(function (val) {
+      var chk = doc.getElementById('dc-render-enabled');
       if (chk) chk.checked = (val === true || val === 'true');
     });
 
@@ -1711,6 +1992,14 @@
   }
 
   initTripleClickGlobalListener();
+
+  // 全局字体：脚本加载时就应用一次，**不打开面板也生效**。
+  // 只读 localStorage 镜像（同步、便宜）；本地字体要异步取 Blob，所以走 promise 链。
+  try {
+    var bootFontMode = 'default';
+    try { bootFontMode = readConfigMeta().font_mode || 'default'; } catch (e) {}
+    applyFontByMode(bootFontMode);
+  } catch (e) {}
 
   // 一次性视觉迁移：**在脚本加载时跑一次**，不要放在面板打开/切 Tab 的路径上。
   // 教训：曾经在面板打开时跑，它是 8 次连续的读写；用户在迁移进行中改的任何一项，

@@ -99,4 +99,26 @@ if (styleSrc.includes('calc(var(--cb-font-info, 16px) / 1.2667)') &&
   process.exit(1);
 }
 
+console.log('9. Checking 全局字体 / 启用渲染（1.1.4）:');
+if (panelSrc.includes('id="dc-font-mode"') &&
+    panelSrc.includes('id="dc-font-url"') &&
+    panelSrc.includes('id="dc-font-file-input"') &&
+    panelSrc.includes('id="dc-font-clear-btn"') &&
+    panelSrc.includes('function applyFontByMode') &&
+    // 精简后的来源下拉只有 在线 / 本地；「跟随默认」已移除（留空即默认）
+    panelSrc.includes('<option value="online">') &&
+    panelSrc.includes('<option value="local">') &&
+    !panelSrc.includes('<option value="default">') &&
+    panelSrc.includes('id="dc-render-enabled"') &&
+    panelSrc.includes("'setting_renderEnabled'") &&
+    // 位置要求：全局字体在「字体配置」最顶部；启用渲染在「三击编辑」下面
+    panelSrc.indexOf('🔠 全局字体') > -1 &&
+    panelSrc.indexOf('🔠 全局字体') < panelSrc.indexOf('📜 旁白字体') &&
+    panelSrc.indexOf('👀 启用渲染') > panelSrc.indexOf('✏️ 三击编辑')) {
+  console.log('✓ 字体配置顶部有全局字体（在线/本地下拉 + 右侧对应控件 + 清除），其它功能的三击编辑下面有启用渲染开关');
+} else {
+  console.error('✗ 全局字体 / 启用渲染开关缺失，或位置/精简形态不对');
+  process.exit(1);
+}
+
 console.log('\n🎉 All unification tests passed 100%!');

@@ -89,6 +89,15 @@ assert.ok(extSrc.includes('extendRangeOverTrailingPlugins'), '标签写在正文
 assert.ok(extSrc.includes('originalHtmlCache'), '原始 HTML 应缓存在 JS 里，而不是往 DOM 塞隐藏副本');
 assert.ok(!extSrc.includes('dc-raw-content'), '扩展不应再往 DOM 写隐藏备份容器（否则插件会找到两份占位元素）');
 
+// 5b. 「启用渲染」开关（1.1.4）：默认开；关掉后不渲染，并把已渲染的楼层还原成原文
+assert.ok(/settings\.renderEnabled/.test(extSrc), '扩展应读取并尊重面板的「启用渲染」开关');
+assert.ok(/if \(!settings\.enabled \|\| !settings\.renderEnabled/.test(extSrc),
+  '渲染入口必须被 renderEnabled 拦住（关掉就不许再动 DOM）');
+assert.ok(extSrc.includes('function unrenderAll'), '关掉渲染时应能把已渲染的楼层还原成原文');
+assert.ok(/dc:restyle'[\s\S]{0,160}refreshAllMessages/.test(extSrc),
+  '样式广播必须走 refreshAllMessages —— 否则关掉开关后已有气泡还原不了');
+assert.ok(extSrc.includes('function refreshAllMessages'), '应存在「开则重绘 / 关则还原」的统一入口');
+
 // 6. 防退化：就地替换后必须清掉 <content> 标签行留下的空白（<br> / 空 <p>）
 //    现象：气泡上方/下方凭空多出一块空白（脚本版是整体正则替换，所以只有插件版会出现）。
 //    真实 DOM 回归见 tests/dom/repro_blank_gap.js（需 jsdom，项目保持零依赖故不接入 run_all）。

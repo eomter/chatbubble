@@ -19,7 +19,10 @@ const defaultSettings = {
   dialogueFontSize: 16,
   narrationFontSize: 14,
   narrationAlign: 'left',
-  tripleClickEdit: true
+  tripleClickEdit: true,
+  // 1.1.4：面板里的「启用渲染」总开关。**默认必须为 true** ——
+  // 万一 localStorage 里的配置损坏（JSON 解析失败走 catch 兜底），也不能让插件静默停渲染。
+  renderEnabled: true
 };
 
 let settings = Object.assign({}, defaultSettings);
@@ -49,6 +52,9 @@ function loadSettings() {
     if (panelCfg.setting_tripleClickEdit !== undefined) {
       settings.tripleClickEdit = panelCfg.setting_tripleClickEdit === true || panelCfg.setting_tripleClickEdit === 'true';
     }
+    // 1.1.4：面板里的「启用渲染」总开关（默认开）。
+    // 与 settings.enabled（酒馆扩展面板上的开关）是两个层级：这里关掉只是不渲染，插件本身仍在运行。
+    settings.renderEnabled = !(panelCfg.setting_renderEnabled === false || panelCfg.setting_renderEnabled === 'false');
   } catch (e) {}
 }
 
@@ -569,7 +575,8 @@ function shrinkRangeToAvoidProtected(range, holder) {
  * 核心消息渲染函数
  */
 function renderBubbleMessage(mesEl) {
-  if (!settings.enabled || !mesEl) return;
+  // 1.1.4：面板里的「启用渲染」关掉时完全不渲染，也不碰 DOM（保持酒馆原始输出）
+  if (!settings.enabled || !settings.renderEnabled || !mesEl) return;
   // 每次渲染都从面板配置刷新标签设置（用户改完点 🔄 即生效）
   refreshActiveTags();
   const mesText = mesEl.querySelector('.mes_text');
@@ -788,6 +795,35 @@ function onChatChanged() {
 }
 
 /**
+ * 把已经渲染过的楼层还原成原始 HTML —— 供「启用渲染」被关掉时使用。
+ * 依赖 originalHtmlCache：只要是本页里我们渲染的，就一定有缓存；
+ * 没有缓存说明那条本来就没被渲染过（或页面已刷新），跳过即可。
+ */
+function unrenderAll() {
+  document.querySelectorAll('div.mes[mesid]').forEach((mesEl) => {
+    const mesText = mesEl.querySelector('.mes_text');
+    if (!mesText || !mesText.querySelector('.cb-root')) return;
+    const cached = originalHtmlCache.get(mesEl);
+    if (cached && typeof cached.html === 'string') {
+      mesText.innerHTML = cached.html;
+      originalHtmlCache.delete(mesEl);
+    }
+  });
+}
+
+/**
+ * 配置变化后的统一入口：开 → 全量重绘；关 → 全部还原成原文。
+ */
+function refreshAllMessages() {
+  loadSettings();
+  if (!settings.renderEnabled) {
+    unrenderAll();
+    return;
+  }
+  onChatChanged();
+}
+
+/**
  * 注册原生三击快速定位编辑事件
  */
 function setupTripleClickEdit() {
@@ -848,18 +884,20 @@ jQuery(async () => {
   }
 
   // 监听管理面板的实时样式广播
+  // 注意：必须走 refreshAllMessages —— 面板里关掉「启用渲染」时要把已有气泡还原成原文，
+  // 而不是再渲染一遍（onChatChanged 只会重新渲染，关不掉）。
   window.addEventListener('dc:restyle', () => {
-    onChatChanged();
+    refreshAllMessages();
   });
 
   window.addEventListener('storage', (e) => {
     if (e.key === 'dc_config_meta' || e.key === 'dc_avatars_meta' || e.key === 'dc_restyle_trigger') {
-      onChatChanged();
+      refreshAllMessages();
     }
   });
 
   // 初始加载当前已存在的消息
-  onChatChanged();
+  refreshAllMessages();
 
   console.log('[ChatBubble] 极简气泡渲染原生插件已成功加载启动！');
 });

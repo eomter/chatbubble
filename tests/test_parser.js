@@ -182,16 +182,17 @@ function renderThoughtHtml(opacity) {
   processText(root, { value: '非白(沉思)::这是一段内心独白。' }, { style_bubbleOpacity: opacity }, {});
   return root.innerHTML;
 }
-// 从渲染结果里抠出：气泡虚线边框 / 云朵路径的填充与描边 / 右上角圆点
+// 从渲染结果里抠出：气泡虚线边框 / 云朵路径的填充与描边
 // 注意：只锚定 "fill=… stroke=…"，故意不锚 stroke-width —— 描边宽度会随设计调整，
 // 不该连累这条"颜色必须吻合"的断言（宽度另有 style.css 与人工检查负责）。
+// 2026-11-04：原先还有个独立的 <circle> 小圆（半透明叠加后会显成一个更浓的圆点），已删除，
+// 所以这里不再提取 dot，也不再断言它和云朵同色。
 function extractThoughtColors(html) {
   const path = html.match(/fill="(rgba\([^)]+\))" stroke="(rgba\([^)]+\))"/) || [];
   return {
     border: (html.match(/border:1\.3px dashed (rgba\([^)]+\)) !important/) || [])[1] || '',
     cloudFill: path[1] || '',
-    cloudStroke: path[2] || '',
-    dot: (html.match(/<circle cx="18\.6" cy="12\.4" r="1\.6" fill="(rgba\([^)]+\))"/) || [])[1] || ''
+    cloudStroke: path[2] || ''
   };
 }
 function rgbaAlpha(s) {
@@ -210,13 +211,13 @@ if (thoughtHtml18.includes('cb-badge-plate') &&
     near(rgbaAlpha(thoughtColors18.border), 0.18 * 2.4) &&
     near(rgbaAlpha(thoughtColors18.cloudFill), cloudAlpha(0.18)) &&
     thoughtColors18.cloudFill === thoughtColors18.cloudStroke &&
-    thoughtColors18.cloudFill === thoughtColors18.dot &&
     near(rgbaAlpha(thoughtColors05.border), 0.05 * 2.4) &&
     near(rgbaAlpha(thoughtColors05.cloudFill), cloudAlpha(0.05)) &&
-    thoughtColors05.cloudFill === thoughtColors05.dot &&
     // 底托改为结构着色：不得再内联 border/background，也不再需要 SVG 里的 --n-page 遮罩层
     thoughtHtml18.includes('<span class="cb-badge-plate">') &&
     !thoughtHtml18.includes('var(--n-page') &&
+    // 2026-11-04：徽章里不得再出现独立的 <circle>（半透明叠色会显成一个更浓的圆点）
+    !/<circle\b/.test(thoughtHtml18) &&
     !thoughtHtmlZero.includes('cb-badge-plate') &&
     thoughtHtmlZero.includes('border:1.3px dashed rgba(74,222,128,0) ')) {
   console.log('✓ 内心话 ☁ 云朵 = 0.30+2.0×浓度、边框 = 浓度×2.4（0.18/0.05 精确吻合，0 档徽章整体消失）测试通过');

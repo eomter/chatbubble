@@ -389,7 +389,6 @@
     return '<span class="cb-badge-plate">' +
       '<svg class="cb-ic" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M6.5 17.5h10.2a4 4 0 0 0 .5-7.97A5.4 5.4 0 0 0 7.4 8.9a4.3 4.3 0 0 0-.9 8.6Z" fill="' + cloudColor + '" stroke="' + cloudColor + '" stroke-width="2"/>' +
-        '<circle cx="18.6" cy="12.4" r="1.6" fill="' + cloudColor + '"/>' +
       '</svg>' +
     '</span>';
   }

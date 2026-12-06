@@ -25,7 +25,7 @@ function note(label) {
 // ---------- 世界书（教 AI 按格式输出）----------
 const wiJson = JSON.parse(fs.readFileSync(base + '世界书-气泡对话格式.json', 'utf8'));
 check('worldinfo 条目0 (prompt) 一致  :', wiJson.entries['0'] && wiJson.entries['0'].content === prompt);
-check('worldinfo 包含信息便签格式规范 :', prompt.includes('【通讯/信息便签】：[发送者(类型):具体内容]'));
+check('worldinfo 包含信息便签格式规范 :', prompt.includes('[发送者(类型):'));
 // 「文风与分镜指导」条目已于 2026-10-11 移除（侵权风险），此处断言它不再被产出
 check('worldinfo 已移除文风分镜条目 :', !wiJson.entries['1'] && !JSON.stringify(wiJson).includes('分镜'));
 

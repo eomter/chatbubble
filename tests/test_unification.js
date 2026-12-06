@@ -121,4 +121,16 @@ if (panelSrc.includes('id="dc-font-mode"') &&
   process.exit(1);
 }
 
+console.log('10. Checking IndexedDB 版本一致性（防 VersionError）:');
+const parserVer = (parserSrc.match(/var DB_VERSION = (\d+);/) || [])[1];
+const panelVer = (panelSrc.match(/var DB_VERSION = (\d+);/) || [])[1];
+const bothHaveStores = (src) =>
+  src.includes('createObjectStore(ST_AV') && src.includes('createObjectStore(ST_CF') && src.includes('createObjectStore(ST_FT');
+if (parserVer && panelVer && parserVer === panelVer && bothHaveStores(parserSrc) && bothHaveStores(panelSrc)) {
+  console.log(`✓ parser 与 panel 的 DB_VERSION 都是 v${parserVer}，且两边都能补齐 avatars/config/fonts 三个仓库`);
+} else {
+  console.error('✗ IndexedDB 版本不一致或仓库补齐缺失 —— 会让头像全部读不出来', { parserVer, panelVer });
+  process.exit(1);
+}
+
 console.log('\n🎉 All unification tests passed 100%!');

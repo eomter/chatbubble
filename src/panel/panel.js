@@ -46,7 +46,12 @@
         resolve(db);
       };
       req.onerror = function (e) { dbPromise = null; reject(e.target.error); };
-      req.onblocked = function () { dbPromise = null; };
+      // 别的连接还开着旧版本时会走到这里。**不要**把 dbPromise 置空 ——
+      // 那样这次请求就永远没人接手，之后所有头像/配置读写都会挂起（"整个头像系统失效"）。
+      // 保持挂起即可：对方收到 onversionchange 主动关闭后，升级会自动继续。
+      req.onblocked = function () {
+        console.warn('[气泡系统] IndexedDB 升级被其它连接占用，等待其关闭…');
+      };
     });
     return dbPromise;
   }

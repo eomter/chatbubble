@@ -2,9 +2,30 @@
   'use strict';
 
   var DB_NAME = 'SimpleBubbleDialogue';
-  var DB_VERSION = 1;
+  // ⚠️ 必须与 src/panel/panel.js 里的 DB_VERSION 保持一致！
+  // 同一个库被两处打开：这里一旦低于库的实际版本，open() 会直接抛 VersionError，
+  // 表现就是"配置的头像全部不显示 / 配置读不出来"（2026-11-04 踩过：面板升到 v2、这里还是 v1）。
+  var DB_VERSION = 2;
   var ST_AV = 'avatars';
   var ST_CF = 'config';
+  var ST_FT = 'fonts';
+
+  /**
+   * 统一的数据库打开方式（引擎侧只读，但库结构由这里兜底补齐）：
+   * · onupgradeneeded 补齐三个仓库 —— 谁先打开都不会让库缺表；
+   * · 返回的请求由调用方在 onsuccess 里挂 onversionchange 主动关闭，
+   *   否则本连接会**挡住**面板的 v1→v2 升级（表现为面板整个卡住）。
+   */
+  function openDbConn(idb) {
+    var r = idb.open(DB_NAME, DB_VERSION);
+    r.onupgradeneeded = function (e) {
+      var db = e.target.result;
+      if (!db.objectStoreNames.contains(ST_AV)) db.createObjectStore(ST_AV, { keyPath: 'alias' });
+      if (!db.objectStoreNames.contains(ST_CF)) db.createObjectStore(ST_CF, { keyPath: 'key' });
+      if (!db.objectStoreNames.contains(ST_FT)) db.createObjectStore(ST_FT, { keyPath: 'id' });
+    };
+    return r;
+  }
 
   // 9 大情绪分类池（149 个贴近日常的高频情绪词）
   // 词表只作为「精确匹配 + 模糊包含」的兜底：模型可自由发挥情绪词，命中即着色，未命中回退中性浅灰。
@@ -622,10 +643,12 @@
       if (!idb) { finish({}); return; }
 
       try {
-        var r = idb.open(DB_NAME, DB_VERSION);
+        var r = openDbConn(idb);
         r.onsuccess = function(e) {
           try {
             var db = e.target.result;
+            // 让路：面板要升级库时主动关闭本连接，否则会把它卡在 onblocked
+            db.onversionchange = function() { try { db.close(); } catch (err) {} };
             if (!db.objectStoreNames.contains(ST_AV)) { finish({}); return; }
             var tx = db.transaction(ST_AV, 'readonly');
             var g = tx.objectStore(ST_AV).getAll();
@@ -678,10 +701,12 @@
       if (!idb) { finish({}); return; }
 
       try {
-        var r = idb.open(DB_NAME, DB_VERSION);
+        var r = openDbConn(idb);
         r.onsuccess = function(e) {
           try {
             var db = e.target.result;
+            // 同上：让路给需要升级的连接
+            db.onversionchange = function() { try { db.close(); } catch (err) {} };
             if (!db.objectStoreNames.contains(ST_CF)) { finish({}); return; }
             var tx = db.transaction(ST_CF, 'readonly');
             var g = tx.objectStore(ST_CF).getAll();

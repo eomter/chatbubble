@@ -147,7 +147,7 @@ assert.ok(avFn.length > 0, '应能找到 resolveAvatarUrl 函数体');
 assert.ok(!avFn.includes('.avatar img'), '头像解析不得再回落到消息 DOM 里的酒馆原生头像');
 assert.ok(!avFn.includes('/characters/'), '头像解析不得再回落到角色卡封面');
 assert.ok(avFn.includes('globalAvatarBlobUrls'), '头像解析只认面板上传的头像（blob URL 缓存）');
-assert.ok(/function resolveAvatarUrl\(speakerName\)/.test(extSrc), 'resolveAvatarUrl 只接受说话人名字（不再需要消息元素与角色数据）');
+assert.ok(/function resolveAvatarUrl\(speakerName,\s*exprId\)/.test(extSrc), 'resolveAvatarUrl 只接受说话人名字与可选表情差分 id（不再需要消息元素与角色数据）');
 console.log('✓ 头像只认管理面板上传的那一份（已移除角色卡封面联动）');
 // 10. 分隔符 --- 支持：DOM 中 <hr> 不阻断气泡定位，正文 --- 正常渲染为分割线
 assert.ok(extSrc.includes('withoutDividers'), 'locateContentRange 应包含剔除分隔符的候选以匹配 DOM <hr>');

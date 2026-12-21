@@ -52,10 +52,10 @@ assert(styleCss.includes('--n-r: 10px') && styleCss.includes('--n-r-tail: min(3p
   '圆角默认 10px、尾巴角 3px（且随圆角收缩）');
 console.log('✓ 圆角总控（气泡/头像/便签一致）验证通过');
 
-// 5. 情绪色只活在圆点里，胶囊中性
-assert(styleCss.includes('background: hsl(var(--mh, 210) var(--ms, 8%) 62%) !important;'), '情绪色必须只出现在圆点上');
-assert(!parserJs.includes('moodBg') && !parserJs.includes('moodBorder'), 'parser.js 不应再给情绪胶囊内联底色/边框');
-assert(parserJs.includes('function getMoodVars'), 'parser.js 必须输出情绪色相/饱和度变量给圆点用');
-console.log('✓ 情绪色只活在 5px 圆点、胶囊中性 验证通过');
+// 5. 情绪胶囊已移除（变更切换为 9 类单字表情系统，预留给头像表情差分）
+assert(!styleCss.includes('.cb-root .cb-mood'), 'style.css 不应再保留 .cb-mood 情绪胶囊样式');
+assert(!parserJs.includes('cb-mood') && !parserJs.includes('getMoodVars'), 'parser.js 不应再渲染情绪胶囊或输出情绪变量');
+assert(parserJs.includes('function getExpressionState') && parserJs.includes('data-expression'), 'parser.js 必须保留表情解析与 data-expression 属性输出');
+console.log('✓ 情绪胶囊移除与 9 类表情系统接口 验证通过');
 
 console.log('\n🎉 视觉红线全部校验通过！');

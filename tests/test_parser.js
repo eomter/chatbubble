@@ -1,6 +1,6 @@
 const {
   parseLine,
-  getMoodRenderState,
+  getExpressionState,
   renderContentText,
   extractSourceText,
   processText,
@@ -8,12 +8,12 @@ const {
   applyGlobalStyles
 } = require('../src/engine/parser.js');
 
-console.log('--- 开始测试更新后的 parser.js (简化格式版) ---');
+console.log('--- 开始测试更新后的 parser.js (9类表情简化格式版) ---');
 
 // 1. 标准半角对白测试
-const test1 = '月野绫(温和):晚上好呢，非白君。';
+const test1 = '月野绫(静):晚上好呢，非白君。';
 const res1 = parseLine(test1);
-if (res1 && res1.isBubble && !res1.isThought && res1.name === '月野绫' && res1.mood === '温和' && res1.text === '晚上好呢，非白君。') {
+if (res1 && res1.isBubble && !res1.isThought && res1.name === '月野绫' && res1.expression === '静' && res1.expressionId === 'calm' && res1.text === '晚上好呢，非白君。') {
   console.log('✓ 半角标准对白格式解析通过');
 } else {
   console.error('✗ 半角标准对白格式解析失败', res1);
@@ -21,9 +21,9 @@ if (res1 && res1.isBubble && !res1.isThought && res1.name === '月野绫' && res
 }
 
 // 2. 全角标点对白容错测试
-const test2 = '月野绫（温和）：晚上好呢，非白君。';
+const test2 = '月野绫（喜）：晚上好呢，非白君。';
 const res2 = parseLine(test2);
-if (res2 && res2.isBubble && !res2.isThought && res2.name === '月野绫' && res2.mood === '温和' && res2.text === '晚上好呢，非白君。') {
+if (res2 && res2.isBubble && !res2.isThought && res2.name === '月野绫' && res2.expression === '喜' && res2.expressionId === 'joy' && res2.text === '晚上好呢，非白君。') {
   console.log('✓ 全角标点对白容错解析通过');
 } else {
   console.error('✗ 全角标点对白容错解析失败', res2);
@@ -31,9 +31,9 @@ if (res2 && res2.isBubble && !res2.isThought && res2.name === '月野绫' && res
 }
 
 // 3. 内心 OS 双冒号测试（半角 & 全角）
-const test3 = '非白(不安)::心跳得好快……难道露馅了？';
+const test3 = '非白(恐)::心跳得好快……难道露馅了？';
 const res3 = parseLine(test3);
-if (res3 && res3.isBubble && res3.isThought && res3.name === '非白' && res3.mood === '不安' && res3.text === '心跳得好快……难道露馅了？') {
+if (res3 && res3.isBubble && res3.isThought && res3.name === '非白' && res3.expression === '恐' && res3.expressionId === 'fear' && res3.text === '心跳得好快……难道露馅了？') {
   const thoughtHtml = renderContentText(res3.text, res3.isThought);
   if (thoughtHtml.includes('cb-thought') && thoughtHtml.includes('心跳得好快……难道露馅了？')) {
     console.log('✓ 内心 OS 双冒号解析与渲染通过');
@@ -76,25 +76,34 @@ if (resNarr && !resNarr.isBubble && !resNarr.isFx && resNarr.text === testNarrat
   process.exit(1);
 }
 
-// 6. 9 大类情绪词测试（含新增高频词与 2026-09-10 扩表新增词）
-const sampleMoods = ['得意', '愤怒', '腼腆', '焦虑', '好奇', '悲伤', '恐惧', '惊讶', '平静', '渴望', '期待', '麻木', '疲惫', '自豪', '反感',
-  '忐忑', '恼怒', '羞赧', '温柔', '吃惊', '欣慰', '心酸', '困惑', '厌恶', '宠溺'];
-sampleMoods.forEach(m => {
-  const st = getMoodRenderState(m);
-  if (!st || st.isUnknown) {
-    console.error(`✗ 情绪词【${m}】映射失败`);
+// 6. 9 类单字表情精确匹配测试
+const validExpressions = [
+  ['喜', 'joy'], ['怒', 'anger'], ['羞', 'shy'], ['忧', 'worry'], ['思', 'thought'],
+  ['悲', 'sadness'], ['恐', 'fear'], ['惊', 'surprise'], ['静', 'calm']
+];
+validExpressions.forEach(([expr, id]) => {
+  const st = getExpressionState(expr);
+  if (!st || st.id !== id || st.name !== expr) {
+    console.error(`✗ 表情【${expr}】映射失败`, st);
     process.exit(1);
   }
 });
-console.log('✓ 9 大类代表情绪词（含新增日常高频词）全部正确识别与映射');
-// 7. 规则外未知情绪词兜底测试
-const unknownMood = getMoodRenderState('奥特曼变身');
-if (unknownMood && unknownMood.isUnknown && unknownMood.color === '#949ba4') {
-  console.log('✓ 规则外未知情绪词兜底通过');
-} else {
-  console.error('✗ 规则外未知情绪词兜底失败', unknownMood);
+console.log('✓ 9 类单字表情（喜怒羞忧思悲恐惊静）全部正确识别与映射');
+// 7. 规则外表情兜底测试（自动兜底为默认表情「静」/ calm）
+const invalidExprs = ['温和', '忐忑不安', '奥特曼变身', ''];
+invalidExprs.forEach(expr => {
+  const st = getExpressionState(expr);
+  if (!st || st.id !== 'calm' || st.name !== '静') {
+    console.error(`✗ 非法表情【${expr}】未兜底为默认「静」`, st);
+    process.exit(1);
+  }
+});
+const invalidLine = parseLine('月野绫(温和):晚上好。');
+if (!invalidLine || !invalidLine.isBubble || invalidLine.expression !== '静' || invalidLine.expressionId !== 'calm') {
+  console.error('✗ 非法表情对白行兜底解析失败', invalidLine);
   process.exit(1);
 }
+console.log('✓ 规则外表情兜底通过（自动兜底为默认表情「静」/ calm）');
 
 // 8. 信息/短讯/通讯便签测试 (含新格式 [发送者(类型):正文] 与旧格式兼容)
 const infoTests = [
@@ -122,11 +131,11 @@ const dummyRoot = {
 };
 const chatInput = {
   value: [
-    '月野绫(平静):晚上好。',
-    '月野绫(困惑):怎么不说话呢？',
-    '月野绫(困惑):是在想别的事情吗？',
+    '月野绫(静):晚上好。',
+    '月野绫(思):怎么不说话呢？',
+    '月野绫(温和):是在想别的事情吗？',
     '[#咔哒]',
-    '月野绫(平静):请喝茶吧。'
+    '月野绫(喜):请喝茶吧。'
   ].join('\n')
 };
 processText(dummyRoot, chatInput, {}, {});
@@ -135,6 +144,20 @@ if (!rendered.includes('border:1.3px solid')) {
   console.error('✗ 对白气泡 1.3px 实线边框断言失败', rendered);
   process.exit(1);
 }
+if (rendered.includes('cb-mood')) {
+  console.error('✗ 已移除情绪胶囊，不应再渲染 cb-mood', rendered);
+  process.exit(1);
+}
+if (!rendered.includes('data-expression="calm"') || !rendered.includes('data-expression="thought"') || !rendered.includes('data-expression="joy"')) {
+  console.error('✗ 合法表情未写入 data-expression 属性', rendered);
+  process.exit(1);
+}
+const calmMatches = rendered.match(/data-expression="calm"/g) || [];
+if (calmMatches.length !== 2) {
+  console.error('✗ 未收录词未兜底为 data-expression="calm"（应出现 2 次：静 + 温和）', calmMatches);
+  process.exit(1);
+}
+console.log('✓ 独立头像渲染、无情绪胶囊、乱输出兜底 calm 及 data-expression 写入验证通过');
 // 10. 方案 F 信息便签 DOM 渲染测试
 const dummyInfoRoot = {
   innerHTML: '',
@@ -291,7 +314,7 @@ const divDashSpaces = parseLine('- - -');
 const divAsterisk = parseLine('***');
 const divUnderscore = parseLine('___');
 const divEmDash = parseLine('———');
-const nonDivInline = parseLine('角色(微笑):等等---别走');
+const nonDivInline = parseLine('角色(喜):等等---别走');
 const nonDivNarration = parseLine('--- 场景一 ---');
 
 const isDivDashValid = divDash && divDash.isDivider && divDash.text === '---';
@@ -317,6 +340,26 @@ if (isDivDashValid && isDivDashSpacesValid && isDivAsteriskValid &&
     divDash, divDashSpaces, divAsterisk, divUnderscore, divEmDash,
     nonDivInline, nonDivNarration, divRender, hrExtracted
   });
+  process.exit(1);
+}
+
+// 16. 头像缩放（100%~150% -> 44px~66px）测试
+const scaleRoot = {
+  classList: { contains: (c) => c === 'cb-root', add: () => {}, remove: () => {} },
+  style: { props: {}, setProperty(k, v) { this.props[k] = v; } }
+};
+applyGlobalStyles({ style_avatarScale: '100' }, scaleRoot);
+const size100 = scaleRoot.style.props['--cb-avatar-size'];
+applyGlobalStyles({ style_avatarScale: '150' }, scaleRoot);
+const size150 = scaleRoot.style.props['--cb-avatar-size'];
+applyGlobalStyles({ style_avatarScale: '200' }, scaleRoot);
+const sizeClampHigh = scaleRoot.style.props['--cb-avatar-size'];
+applyGlobalStyles({ style_avatarScale: '50' }, scaleRoot);
+const sizeClampLow = scaleRoot.style.props['--cb-avatar-size'];
+if (size100 === '44px' && size150 === '66px' && sizeClampHigh === '66px' && sizeClampLow === '44px') {
+  console.log('✓ 头像缩放 --cb-avatar-size 映射与边界钳位（100%~150% -> 44px~66px）测试通过');
+} else {
+  console.error('✗ 头像缩放测试失败', { size100, size150, sizeClampHigh, sizeClampLow });
   process.exit(1);
 }
 

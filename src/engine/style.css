@@ -45,6 +45,7 @@
   --cb-color-fx: var(--n-ink-2);
   --cb-color-info: var(--n-ink);
   --cb-narration-align: left;
+  --cb-avatar-size: 44px;    /* 头像尺寸总控：100% = 44px，150% = 66px */
 
   display: block !important;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
@@ -109,11 +110,11 @@
   flex-direction: row-reverse !important;
 }
 
-/* 头像：图片与"首字"占位共用同一个盒（规格书如此），圆角跟总控走。尺寸沿用原来的 44px */
+/* 头像：图片与"首字"占位共用同一个盒，尺寸由面板缩放滑条驱动（100%=44px，最高150%=66px），圆角跟总控走 */
 .cb-root .cb-avatar-wrap {
-  flex: 0 0 44px !important;
-  width: 44px !important;
-  height: 44px !important;
+  flex: 0 0 var(--cb-avatar-size, 44px) !important;
+  width: var(--cb-avatar-size, 44px) !important;
+  height: var(--cb-avatar-size, 44px) !important;
   margin-top: 2px !important;
 }
 .cb-root .cb-avatar {
@@ -124,7 +125,7 @@
   align-items: center !important;
   justify-content: center !important;
   overflow: hidden !important;
-  font-size: 16px !important;
+  font-size: calc(var(--cb-avatar-size, 44px) * 16 / 44) !important;
   font-weight: 700 !important;
   color: #ffffff !important;   /* 底色由 JS 内联给出（8 色盘/自定义色），白字沿用原方案 */
   user-select: none !important;
@@ -153,7 +154,7 @@
   align-items: flex-end !important;
 }
 
-/* 抬头行：昵称 + 情绪胶囊 */
+/* 抬头行：仅保留昵称（原情绪胶囊已移除，为表情差分头像预留） */
 .cb-root .cb-head {
   display: flex !important;
   align-items: center !important;
@@ -187,33 +188,6 @@
   font-weight: 600 !important;
   line-height: 1 !important;
   color: var(--n-ink) !important;
-}
-
-/* 情绪标签：颜色只活在 5px 圆点里，胶囊本身中性（深浅主题都清晰）
-   用块居中而非基线对齐：基线位置因平台字体而异（手机端尤为明显） */
-.cb-root .cb-mood {
-  display: inline-flex !important;
-  align-items: center !important;
-  align-self: center !important;
-  gap: 5px !important;
-  padding: 3px 8px 3px 6px !important;
-  border-radius: 999px !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  line-height: 1 !important;
-  letter-spacing: 0.2px !important;
-  box-sizing: border-box !important;
-  color: var(--n-ink-2) !important;
-  background: var(--n-hair) !important;
-  border: 1px solid var(--n-hair) !important;
-}
-.cb-root .cb-mood::before {
-  content: "" !important;
-  width: 5px !important;
-  height: 5px !important;
-  border-radius: 50% !important;
-  flex: 0 0 auto !important;
-  background: hsl(var(--mh, 210) var(--ms, 8%) 62%) !important;
 }
 
 /* 气泡：说出口的话有尾巴角；心里话没有尾巴角、更淡、斜体、角上外挂图标。

@@ -27,28 +27,27 @@
     return r;
   }
 
-  // 9 大情绪分类池（149 个贴近日常的高频情绪词）
-  // 词表只作为「精确匹配 + 模糊包含」的兜底：模型可自由发挥情绪词，命中即着色，未命中回退中性浅灰。
-  // 世界书不再下发词表（只约束「2 个汉字」），因此这里的词表可以随时增补，追加到各组数组末尾即可。
-  var MOOD_COLOR_GROUPS = [
-    { id: 'joy', color: '#f59e0b', name: '喜', words: ['得意', '满足', '兴奋', '欣慰', '激动', '期待', '愉悦', '狂喜', '自豪', '调侃', '撒娇', '感激', '陶醉', '放松', '雀跃', '欣喜', '惬意', '沉醉'] },
-    { id: 'anger', color: '#ef4444', name: '怒', words: ['愤怒', '暴躁', '怨恨', '恼火', '敌意', '不爽', '愤恨', '反感', '凌厉', '挑衅', '不满', '憋屈', '嫉妒', '嘲讽', '恼怒', '厌恶', '愠怒', '嫌弃'] },
-    { id: 'shy', color: '#ec4899', name: '羞', words: ['腼腆', '窘迫', '羞愧', '惭怍', '难堪', '娇羞', '羞涩', '含羞', '心虚', '尴尬', '结巴', '羞赧', '愧疚', '惭愧', '羞耻'] },
-    { id: 'worry', color: '#6366f1', name: '忧', words: ['焦虑', '苦恼', '担忧', '沉闷', '忧郁', '彷徨', '疲惫', '烦闷', '焦急', '急切', '幽怨', '困倦', '忐忑', '惆怅', '迷茫', '犹豫'] },
-    { id: 'thought', color: '#8b5cf6', name: '思', words: ['好奇', '牵挂', '沉思', '困惑', '专注', '渴望', '回味', '憧憬', '琢磨', '疑惑', '试探', '关切', '纳闷', '出神', '思忖', '玩味', '迷恋'] },
-    { id: 'sadness', color: '#3b82f6', name: '悲', words: ['悲伤', '哀痛', '心碎', '伤感', '沮丧', '落寞', '凄凉', '酸楚', '失落', '委屈', '绝望', '失神', '心疼', '心酸', '黯然', '苦涩'] },
-    { id: 'fear', color: '#eab308', name: '恐', words: ['恐惧', '害怕', '惊慌', '不安', '战栗', '胆怯', '畏惧', '心悸', '恐慌', '慌乱', '颤抖', '警惕', '惶恐', '慌张', '惊惶', '忌惮'] },
-    { id: 'surprise', color: '#f97316', name: '惊', words: ['惊讶', '诧异', '震惊', '意外', '骇然', '错愕', '惊叹', '震动', '惊愕', '惊喜', '愕然', '吃惊', '讶异'] },
-    { id: 'calm', color: '#10b981', name: '静', words: ['平静', '温和', '从容', '无奈', '自信', '麻木', '淡然', '冷淡', '释然', '严肃', '冷漠', '坚定', '顺从', '冷酷', '沉稳', '温柔', '宠溺', '怜惜', '坦然', '冷静'] }
+  // 9 类固定表情池（取代原情绪词表与兜底染色）
+  // LLM 只需在括号内选择以下 9 个单字之一；乱输出或未收录内容统一兜底为默认表情「静」(calm)。
+  var EXPRESSION_GROUPS = [
+    { id: 'joy', name: '喜' },
+    { id: 'anger', name: '怒' },
+    { id: 'shy', name: '羞' },
+    { id: 'worry', name: '忧' },
+    { id: 'thought', name: '思' },
+    { id: 'sadness', name: '悲' },
+    { id: 'fear', name: '恐' },
+    { id: 'surprise', name: '惊' },
+    { id: 'calm', name: '静' }
   ];
 
-  var MOOD_COLOR_MAP = (function() {
+  var DEFAULT_EXPRESSION = { id: 'calm', name: '静' };
+
+  var EXPRESSION_MAP = (function() {
     var map = {};
-    for (var i = 0; i < MOOD_COLOR_GROUPS.length; i++) {
-      var group = MOOD_COLOR_GROUPS[i];
-      for (var j = 0; j < group.words.length; j++) {
-        map[group.words[j]] = { color: group.color, id: group.id };
-      }
+    for (var i = 0; i < EXPRESSION_GROUPS.length; i++) {
+      var group = EXPRESSION_GROUPS[i];
+      map[group.name] = { id: group.id, name: group.name };
     }
     return map;
   })();
@@ -67,37 +66,6 @@
       hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
     }
     return COLOR_PALETTE[hash % COLOR_PALETTE.length];
-  }
-
-  /** #rrggbb → {h,s,l}（h 为 0~360 整数，s/l 为 0~100 整数） */
-  function hexToHsl(hex) {
-    var h = String(hex || '').replace('#', '');
-    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    var r = parseInt(h.substring(0, 2), 16) / 255;
-    var g = parseInt(h.substring(2, 4), 16) / 255;
-    var b = parseInt(h.substring(4, 6), 16) / 255;
-    if (isNaN(r) || isNaN(g) || isNaN(b)) return { h: 210, s: 55, l: 68 };
-    var max = Math.max(r, g, b), min = Math.min(r, g, b);
-    var l = (max + min) / 2, s = 0, hue = 0;
-    if (max !== min) {
-      var d = max - min;
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-      if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
-      else if (max === g) hue = (b - r) / d + 2;
-      else hue = (r - g) / d + 4;
-      hue /= 6;
-    }
-    return { h: Math.round(hue * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-  }
-
-  /**
-   * 情绪胶囊的内联变量：颜色只活在 5px 圆点里，胶囊本身中性（见 style.css 的 .cb-mood::before）
-   */
-  function getMoodVars(mState) {
-    if (!mState) return '';
-    if (mState.isUnknown) return '--mh:210;--ms:8%;';
-    var c = hexToHsl(mState.color);
-    return '--mh:' + c.h + ';--ms:' + c.s + '%;';
   }
 
   function hex2rgba(h, a) {
@@ -229,26 +197,30 @@
       };
     }
 
-    // 2. 角色内心 OS 独白：角色(情绪)::独白 或 角色（情绪）：：独白
+    // 2. 角色内心 OS 独白：角色(表情)::独白 或 角色（表情）：：独白
     var thoughtMatch = cleanTrimmed.match(/^([^:：()（）]+)[(（]([^)）]+)[)）]\s*(?:::|：：)\s*([\s\S]+)$/);
     if (thoughtMatch) {
+      var thoughtExpr = getExpressionState(thoughtMatch[2]);
       return {
         isBubble: true,
         isThought: true,
         name: thoughtMatch[1].trim(),
-        mood: thoughtMatch[2].trim(),
+        expression: thoughtExpr.name,
+        expressionId: thoughtExpr.id,
         text: thoughtMatch[3].trim()
       };
     }
 
-    // 3. 角色对白：角色(情绪):对白 或 角色（情绪）：对白
+    // 3. 角色对白：角色(表情):对白 或 角色（表情）：对白
     var dialogueMatch = cleanTrimmed.match(/^([^:：()（）]+)[(（]([^)）]+)[)）]\s*(?::|：)\s*([\s\S]+)$/);
     if (dialogueMatch) {
+      var dialogueExpr = getExpressionState(dialogueMatch[2]);
       return {
         isBubble: true,
         isThought: false,
         name: dialogueMatch[1].trim(),
-        mood: dialogueMatch[2].trim(),
+        expression: dialogueExpr.name,
+        expressionId: dialogueExpr.id,
         text: dialogueMatch[3].trim()
       };
     }
@@ -307,20 +279,14 @@
     return esc(trimmed);
   }
 
-  function getMoodRenderState(mood) {
-    var clean = (mood || '').trim();
-    if (!clean) return null;
-    if (MOOD_COLOR_MAP[clean]) return MOOD_COLOR_MAP[clean];
-    for (var i = 0; i < MOOD_COLOR_GROUPS.length; i++) {
-      var g = MOOD_COLOR_GROUPS[i];
-      for (var j = 0; j < g.words.length; j++) {
-        if (clean.indexOf(g.words[j]) !== -1 || g.words[j].indexOf(clean) !== -1) {
-          return { color: g.color, id: g.id };
-        }
-      }
-    }
-    // 未知/规则外情绪词：兜底为无色/中性浅灰处理
-    return { color: '#949ba4', id: 'unknown', isUnknown: true };
+  /**
+   * 精确匹配 9 类单字表情（喜/怒/羞/忧/思/悲/恐/惊/静）；
+   * 若 LLM 乱输出或未命中，自动兜底为默认表情「静」(calm)。
+   */
+  function getExpressionState(expr) {
+    var clean = (expr || '').trim();
+    if (!clean) return DEFAULT_EXPRESSION;
+    return EXPRESSION_MAP[clean] || DEFAULT_EXPRESSION;
   }
 
   /**
@@ -464,14 +430,10 @@
     var firstChar = esc(item.name.charAt(0) || '?');
     var alignCls = getAlignClass(item.name, cfg, avatarDataMap);
 
-    var moodHtml = '';
-    if (item.mood) {
-      var mState = getMoodRenderState(item.mood);
-      if (mState) {
-        moodHtml = '<span class="cb-mood" data-mood-group="' + mState.id + '" style="' + getMoodVars(mState) + '">' +
-          esc(item.mood) + '</span>';
-      }
-    }
+    var exprState = item.expressionId
+      ? { id: item.expressionId, name: item.expression || '' }
+      : getExpressionState(item.expression);
+    var exprAttr = ' data-expression="' + esc(exprState.id) + '"';
 
     var avatarInner = avatarUrl
       ? '<img src="' + avatarUrl + '" alt="' + esc(item.name) + '"/>'
@@ -489,12 +451,11 @@
       : 'border:1.3px solid ' + hex2rgba(color, borderOpacity) + ' !important;';
     var bubbleStyle = 'background:' + hex2rgba(color, opacity) + ' !important;' + bubbleBorder;
 
-    return '<div class="cb-msg ' + alignCls + '" data-name="' + esc(key) + '">' +
+    return '<div class="cb-msg ' + alignCls + '" data-name="' + esc(key) + '"' + exprAttr + '>' +
       '<div class="cb-avatar-wrap"><div class="cb-avatar" style="background:' + color + ';">' + avatarInner + '</div></div>' +
       '<div class="cb-body">' +
         '<div class="cb-head">' +
           '<span class="cb-name">' + renderName(item.name, color) + '</span>' +
-          moodHtml +
         '</div>' +
         '<div class="cb-bubble ' + (item.isThought ? 'cb-thought' : 'cb-say') + '" style="' + bubbleStyle + '">' +
           renderContentText(item.text, item.isThought) +
@@ -563,19 +524,33 @@
   // 记录每个头像 URL 对应的 updatedAt：用户在面板换图/重传后，这里能察觉并换成新图
   var globalAvatarUrlKeys = {};
 
-  // 取头像链接；只有当头像记录的 updatedAt 变了才会重建链接（换图即时生效，且旧链接会被释放）
-  function getAvatarUrl(name, charData) {
-    var key = String((charData && charData.updatedAt) || 0);
-    var oldUrl = globalAvatarBlobUrls[name];
-    if (oldUrl && globalAvatarUrlKeys[name] === key) return oldUrl;
+  // 取头像链接（支持 9 类表情差分）：
+  // · 默认头像（静/calm）缓存键为 name，保持与旧逻辑兼容
+  // · 差分头像缓存键为 name + '#' + exprId；未上传对应差分图时自动回退到默认头像（静）
+  function resolveAvatarBlob(charData, exprId) {
+    if (!charData) return { blob: null, slot: 'calm' };
+    var slot = (exprId && exprId !== 'calm') ? exprId : 'calm';
+    if (slot !== 'calm' && charData.expressions && charData.expressions[slot]) {
+      return { blob: charData.expressions[slot], slot: slot };
+    }
+    return { blob: charData.imageBlob || null, slot: 'calm' };
+  }
+
+  function getAvatarUrl(name, charData, exprId) {
+    var resolved = resolveAvatarBlob(charData, exprId);
+    if (!resolved.blob) return null;
+    var cacheKey = resolved.slot === 'calm' ? name : (name + '#' + resolved.slot);
+    var verKey = String((charData && charData.updatedAt) || 0);
+    var oldUrl = globalAvatarBlobUrls[cacheKey];
+    if (oldUrl && globalAvatarUrlKeys[cacheKey] === verKey) return oldUrl;
     var url = null;
     try {
-      url = URL.createObjectURL(charData.imageBlob);
+      url = URL.createObjectURL(resolved.blob);
     } catch (e) {
       return oldUrl || null;
     }
-    globalAvatarBlobUrls[name] = url;
-    globalAvatarUrlKeys[name] = key;
+    globalAvatarBlobUrls[cacheKey] = url;
+    globalAvatarUrlKeys[cacheKey] = verKey;
     if (oldUrl) {
       // 等本轮消息都换上新链接后再释放旧链接，避免正在显示的图片被提前失效
       setTimeout(function () {
@@ -585,15 +560,21 @@
     return url;
   }
 
-  // 角色被删除或头像被清空时，回收对应的旧链接，避免内存只增不减
+  // 角色被删除或头像/差分被清空时，回收对应的旧链接，避免内存只增不减
   function pruneAvatarUrlCache(fullStoreMap) {
     if (!fullStoreMap) return;
-    Object.keys(globalAvatarBlobUrls).forEach(function (name) {
+    Object.keys(globalAvatarBlobUrls).forEach(function (cacheKey) {
+      var sepIdx = cacheKey.indexOf('#');
+      var name = sepIdx === -1 ? cacheKey : cacheKey.slice(0, sepIdx);
+      var slot = sepIdx === -1 ? 'calm' : cacheKey.slice(sepIdx + 1);
       var rec = fullStoreMap[name];
-      if (rec && rec.imageBlob) return;
-      var url = globalAvatarBlobUrls[name];
-      delete globalAvatarBlobUrls[name];
-      delete globalAvatarUrlKeys[name];
+      if (rec) {
+        if (slot === 'calm' && rec.imageBlob) return;
+        if (slot !== 'calm' && rec.expressions && rec.expressions[slot]) return;
+      }
+      var url = globalAvatarBlobUrls[cacheKey];
+      delete globalAvatarBlobUrls[cacheKey];
+      delete globalAvatarUrlKeys[cacheKey];
       if (url) {
         try { URL.revokeObjectURL(url); } catch (e) {}
       }
@@ -730,6 +711,15 @@
     });
   }
 
+  /** 头像缩放：面板存百分比（100~150，默认 100），基准 44px → 44px~66px */
+  function normalizeAvatarSize(v) {
+    var scale = parseFloat(v);
+    if (isNaN(scale)) scale = 100;
+    if (scale < 100) scale = 100;
+    if (scale > 150) scale = 150;
+    return Math.round(44 * scale / 100) + 'px';
+  }
+
   /** 圆角：面板存的是 px（旧版本存过 "50%" 这类百分号值，超出 0~24px 时回落默认 10px） */
   function normalizeRadius(v) {
     var n = parseFloat(v);
@@ -764,6 +754,8 @@
       }
 
       if (!cfg) return;
+      // 头像缩放：100% = 44px，150% = 66px
+      el.style.setProperty('--cb-avatar-size', normalizeAvatarSize(cfg.style_avatarScale));
       // 圆角总控：气泡 / 头像 / 便签共用（style_avatarRadius 键名保留，兼容旧配置）
       el.style.setProperty('--n-r', normalizeRadius(cfg.style_avatarRadius));
 
@@ -859,15 +851,15 @@
       var name = msg.getAttribute('data-name');
       if (!name) continue;
       var charData = avatarDataMap[name];
-      if (charData && charData.imageBlob) {
-        var url = getAvatarUrl(name, charData);
-        if (url) {
-          var box = msg.querySelector('.cb-avatar');
-          if (box) {
-            var existingImg = box.querySelector('img');
-            if (!existingImg || existingImg.src !== url) {
-              box.innerHTML = '<img src="' + url + '" alt="' + esc(name) + '"/>';
-            }
+      if (!charData) continue;
+      var exprId = msg.getAttribute('data-expression') || 'calm';
+      var url = getAvatarUrl(name, charData, exprId);
+      if (url) {
+        var box = msg.querySelector('.cb-avatar');
+        if (box) {
+          var existingImg = box.querySelector('img');
+          if (!existingImg || existingImg.src !== url) {
+            box.innerHTML = '<img src="' + url + '" alt="' + esc(name) + '"/>';
           }
         }
       }
@@ -1065,7 +1057,7 @@
   if (typeof window !== 'undefined') {
     window.BubbleParser = {
       parseLine: parseLine,
-      getMoodRenderState: getMoodRenderState,
+      getExpressionState: getExpressionState,
       getAutoCharColor: getAutoCharColor,
       renderName: renderName,
       getAlignClass: getAlignClass,
@@ -1077,22 +1069,23 @@
       loadAvatarsFromMap: loadAvatarsFromMap,
       getSyncMeta: getSyncMeta,
       getAvatarStoreData: getAvatarStoreData,
+      getAvatarUrl: getAvatarUrl,
       getAllConfigs: getAllConfigs,
       globalAvatarBlobUrls: globalAvatarBlobUrls,
       snapFxMarks: snapFxMarks,
-      getMoodVars: getMoodVars,
       buildNarration: buildNarration,
       buildMessage: buildMessage,
       buildFx: buildFx,
       buildInfo: buildInfo,
-      buildDivider: buildDivider
+      buildDivider: buildDivider,
+      defaultExpression: DEFAULT_EXPRESSION
     };
   }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       parseLine: parseLine,
-      getMoodRenderState: getMoodRenderState,
+      getExpressionState: getExpressionState,
       getAutoCharColor: getAutoCharColor,
       renderName: renderName,
       getAlignClass: getAlignClass,
@@ -1105,13 +1098,16 @@
       stripMdEmphasis: stripMdEmphasis,
       esc: esc,
       applyGlobalStyles: applyGlobalStyles,
+      loadAvatarsFromMap: loadAvatarsFromMap,
+      getAvatarUrl: getAvatarUrl,
       buildDivider: buildDivider,
       buildNarration: buildNarration,
       buildMessage: buildMessage,
       buildFx: buildFx,
       buildInfo: buildInfo,
-      // 仅测试用：词表本身（不在 window.BubbleParser 上暴露，避免扩大运行时接口）
-      moodColorGroups: MOOD_COLOR_GROUPS
+      // 仅测试用：表情表与默认表情
+      expressionGroups: EXPRESSION_GROUPS,
+      defaultExpression: DEFAULT_EXPRESSION
     };
   }
 })();

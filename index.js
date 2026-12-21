@@ -30,28 +30,27 @@
     return r;
   }
 
-  // 9 大情绪分类池（149 个贴近日常的高频情绪词）
-  // 词表只作为「精确匹配 + 模糊包含」的兜底：模型可自由发挥情绪词，命中即着色，未命中回退中性浅灰。
-  // 世界书不再下发词表（只约束「2 个汉字」），因此这里的词表可以随时增补，追加到各组数组末尾即可。
-  var MOOD_COLOR_GROUPS = [
-    { id: 'joy', color: '#f59e0b', name: '喜', words: ['得意', '满足', '兴奋', '欣慰', '激动', '期待', '愉悦', '狂喜', '自豪', '调侃', '撒娇', '感激', '陶醉', '放松', '雀跃', '欣喜', '惬意', '沉醉'] },
-    { id: 'anger', color: '#ef4444', name: '怒', words: ['愤怒', '暴躁', '怨恨', '恼火', '敌意', '不爽', '愤恨', '反感', '凌厉', '挑衅', '不满', '憋屈', '嫉妒', '嘲讽', '恼怒', '厌恶', '愠怒', '嫌弃'] },
-    { id: 'shy', color: '#ec4899', name: '羞', words: ['腼腆', '窘迫', '羞愧', '惭怍', '难堪', '娇羞', '羞涩', '含羞', '心虚', '尴尬', '结巴', '羞赧', '愧疚', '惭愧', '羞耻'] },
-    { id: 'worry', color: '#6366f1', name: '忧', words: ['焦虑', '苦恼', '担忧', '沉闷', '忧郁', '彷徨', '疲惫', '烦闷', '焦急', '急切', '幽怨', '困倦', '忐忑', '惆怅', '迷茫', '犹豫'] },
-    { id: 'thought', color: '#8b5cf6', name: '思', words: ['好奇', '牵挂', '沉思', '困惑', '专注', '渴望', '回味', '憧憬', '琢磨', '疑惑', '试探', '关切', '纳闷', '出神', '思忖', '玩味', '迷恋'] },
-    { id: 'sadness', color: '#3b82f6', name: '悲', words: ['悲伤', '哀痛', '心碎', '伤感', '沮丧', '落寞', '凄凉', '酸楚', '失落', '委屈', '绝望', '失神', '心疼', '心酸', '黯然', '苦涩'] },
-    { id: 'fear', color: '#eab308', name: '恐', words: ['恐惧', '害怕', '惊慌', '不安', '战栗', '胆怯', '畏惧', '心悸', '恐慌', '慌乱', '颤抖', '警惕', '惶恐', '慌张', '惊惶', '忌惮'] },
-    { id: 'surprise', color: '#f97316', name: '惊', words: ['惊讶', '诧异', '震惊', '意外', '骇然', '错愕', '惊叹', '震动', '惊愕', '惊喜', '愕然', '吃惊', '讶异'] },
-    { id: 'calm', color: '#10b981', name: '静', words: ['平静', '温和', '从容', '无奈', '自信', '麻木', '淡然', '冷淡', '释然', '严肃', '冷漠', '坚定', '顺从', '冷酷', '沉稳', '温柔', '宠溺', '怜惜', '坦然', '冷静'] }
+  // 9 类固定表情池（取代原情绪词表与兜底染色）
+  // LLM 只需在括号内选择以下 9 个单字之一；乱输出或未收录内容统一兜底为默认表情「静」(calm)。
+  var EXPRESSION_GROUPS = [
+    { id: 'joy', name: '喜' },
+    { id: 'anger', name: '怒' },
+    { id: 'shy', name: '羞' },
+    { id: 'worry', name: '忧' },
+    { id: 'thought', name: '思' },
+    { id: 'sadness', name: '悲' },
+    { id: 'fear', name: '恐' },
+    { id: 'surprise', name: '惊' },
+    { id: 'calm', name: '静' }
   ];
 
-  var MOOD_COLOR_MAP = (function() {
+  var DEFAULT_EXPRESSION = { id: 'calm', name: '静' };
+
+  var EXPRESSION_MAP = (function() {
     var map = {};
-    for (var i = 0; i < MOOD_COLOR_GROUPS.length; i++) {
-      var group = MOOD_COLOR_GROUPS[i];
-      for (var j = 0; j < group.words.length; j++) {
-        map[group.words[j]] = { color: group.color, id: group.id };
-      }
+    for (var i = 0; i < EXPRESSION_GROUPS.length; i++) {
+      var group = EXPRESSION_GROUPS[i];
+      map[group.name] = { id: group.id, name: group.name };
     }
     return map;
   })();
@@ -70,37 +69,6 @@
       hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
     }
     return COLOR_PALETTE[hash % COLOR_PALETTE.length];
-  }
-
-  /** #rrggbb → {h,s,l}（h 为 0~360 整数，s/l 为 0~100 整数） */
-  function hexToHsl(hex) {
-    var h = String(hex || '').replace('#', '');
-    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    var r = parseInt(h.substring(0, 2), 16) / 255;
-    var g = parseInt(h.substring(2, 4), 16) / 255;
-    var b = parseInt(h.substring(4, 6), 16) / 255;
-    if (isNaN(r) || isNaN(g) || isNaN(b)) return { h: 210, s: 55, l: 68 };
-    var max = Math.max(r, g, b), min = Math.min(r, g, b);
-    var l = (max + min) / 2, s = 0, hue = 0;
-    if (max !== min) {
-      var d = max - min;
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-      if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
-      else if (max === g) hue = (b - r) / d + 2;
-      else hue = (r - g) / d + 4;
-      hue /= 6;
-    }
-    return { h: Math.round(hue * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-  }
-
-  /**
-   * 情绪胶囊的内联变量：颜色只活在 5px 圆点里，胶囊本身中性（见 style.css 的 .cb-mood::before）
-   */
-  function getMoodVars(mState) {
-    if (!mState) return '';
-    if (mState.isUnknown) return '--mh:210;--ms:8%;';
-    var c = hexToHsl(mState.color);
-    return '--mh:' + c.h + ';--ms:' + c.s + '%;';
   }
 
   function hex2rgba(h, a) {
@@ -232,26 +200,30 @@
       };
     }
 
-    // 2. 角色内心 OS 独白：角色(情绪)::独白 或 角色（情绪）：：独白
+    // 2. 角色内心 OS 独白：角色(表情)::独白 或 角色（表情）：：独白
     var thoughtMatch = cleanTrimmed.match(/^([^:：()（）]+)[(（]([^)）]+)[)）]\s*(?:::|：：)\s*([\s\S]+)$/);
     if (thoughtMatch) {
+      var thoughtExpr = getExpressionState(thoughtMatch[2]);
       return {
         isBubble: true,
         isThought: true,
         name: thoughtMatch[1].trim(),
-        mood: thoughtMatch[2].trim(),
+        expression: thoughtExpr.name,
+        expressionId: thoughtExpr.id,
         text: thoughtMatch[3].trim()
       };
     }
 
-    // 3. 角色对白：角色(情绪):对白 或 角色（情绪）：对白
+    // 3. 角色对白：角色(表情):对白 或 角色（表情）：对白
     var dialogueMatch = cleanTrimmed.match(/^([^:：()（）]+)[(（]([^)）]+)[)）]\s*(?::|：)\s*([\s\S]+)$/);
     if (dialogueMatch) {
+      var dialogueExpr = getExpressionState(dialogueMatch[2]);
       return {
         isBubble: true,
         isThought: false,
         name: dialogueMatch[1].trim(),
-        mood: dialogueMatch[2].trim(),
+        expression: dialogueExpr.name,
+        expressionId: dialogueExpr.id,
         text: dialogueMatch[3].trim()
       };
     }
@@ -310,20 +282,14 @@
     return esc(trimmed);
   }
 
-  function getMoodRenderState(mood) {
-    var clean = (mood || '').trim();
-    if (!clean) return null;
-    if (MOOD_COLOR_MAP[clean]) return MOOD_COLOR_MAP[clean];
-    for (var i = 0; i < MOOD_COLOR_GROUPS.length; i++) {
-      var g = MOOD_COLOR_GROUPS[i];
-      for (var j = 0; j < g.words.length; j++) {
-        if (clean.indexOf(g.words[j]) !== -1 || g.words[j].indexOf(clean) !== -1) {
-          return { color: g.color, id: g.id };
-        }
-      }
-    }
-    // 未知/规则外情绪词：兜底为无色/中性浅灰处理
-    return { color: '#949ba4', id: 'unknown', isUnknown: true };
+  /**
+   * 精确匹配 9 类单字表情（喜/怒/羞/忧/思/悲/恐/惊/静）；
+   * 若 LLM 乱输出或未命中，自动兜底为默认表情「静」(calm)。
+   */
+  function getExpressionState(expr) {
+    var clean = (expr || '').trim();
+    if (!clean) return DEFAULT_EXPRESSION;
+    return EXPRESSION_MAP[clean] || DEFAULT_EXPRESSION;
   }
 
   /**
@@ -467,14 +433,10 @@
     var firstChar = esc(item.name.charAt(0) || '?');
     var alignCls = getAlignClass(item.name, cfg, avatarDataMap);
 
-    var moodHtml = '';
-    if (item.mood) {
-      var mState = getMoodRenderState(item.mood);
-      if (mState) {
-        moodHtml = '<span class="cb-mood" data-mood-group="' + mState.id + '" style="' + getMoodVars(mState) + '">' +
-          esc(item.mood) + '</span>';
-      }
-    }
+    var exprState = item.expressionId
+      ? { id: item.expressionId, name: item.expression || '' }
+      : getExpressionState(item.expression);
+    var exprAttr = ' data-expression="' + esc(exprState.id) + '"';
 
     var avatarInner = avatarUrl
       ? '<img src="' + avatarUrl + '" alt="' + esc(item.name) + '"/>'
@@ -492,12 +454,11 @@
       : 'border:1.3px solid ' + hex2rgba(color, borderOpacity) + ' !important;';
     var bubbleStyle = 'background:' + hex2rgba(color, opacity) + ' !important;' + bubbleBorder;
 
-    return '<div class="cb-msg ' + alignCls + '" data-name="' + esc(key) + '">' +
+    return '<div class="cb-msg ' + alignCls + '" data-name="' + esc(key) + '"' + exprAttr + '>' +
       '<div class="cb-avatar-wrap"><div class="cb-avatar" style="background:' + color + ';">' + avatarInner + '</div></div>' +
       '<div class="cb-body">' +
         '<div class="cb-head">' +
           '<span class="cb-name">' + renderName(item.name, color) + '</span>' +
-          moodHtml +
         '</div>' +
         '<div class="cb-bubble ' + (item.isThought ? 'cb-thought' : 'cb-say') + '" style="' + bubbleStyle + '">' +
           renderContentText(item.text, item.isThought) +
@@ -566,19 +527,33 @@
   // 记录每个头像 URL 对应的 updatedAt：用户在面板换图/重传后，这里能察觉并换成新图
   var globalAvatarUrlKeys = {};
 
-  // 取头像链接；只有当头像记录的 updatedAt 变了才会重建链接（换图即时生效，且旧链接会被释放）
-  function getAvatarUrl(name, charData) {
-    var key = String((charData && charData.updatedAt) || 0);
-    var oldUrl = globalAvatarBlobUrls[name];
-    if (oldUrl && globalAvatarUrlKeys[name] === key) return oldUrl;
+  // 取头像链接（支持 9 类表情差分）：
+  // · 默认头像（静/calm）缓存键为 name，保持与旧逻辑兼容
+  // · 差分头像缓存键为 name + '#' + exprId；未上传对应差分图时自动回退到默认头像（静）
+  function resolveAvatarBlob(charData, exprId) {
+    if (!charData) return { blob: null, slot: 'calm' };
+    var slot = (exprId && exprId !== 'calm') ? exprId : 'calm';
+    if (slot !== 'calm' && charData.expressions && charData.expressions[slot]) {
+      return { blob: charData.expressions[slot], slot: slot };
+    }
+    return { blob: charData.imageBlob || null, slot: 'calm' };
+  }
+
+  function getAvatarUrl(name, charData, exprId) {
+    var resolved = resolveAvatarBlob(charData, exprId);
+    if (!resolved.blob) return null;
+    var cacheKey = resolved.slot === 'calm' ? name : (name + '#' + resolved.slot);
+    var verKey = String((charData && charData.updatedAt) || 0);
+    var oldUrl = globalAvatarBlobUrls[cacheKey];
+    if (oldUrl && globalAvatarUrlKeys[cacheKey] === verKey) return oldUrl;
     var url = null;
     try {
-      url = URL.createObjectURL(charData.imageBlob);
+      url = URL.createObjectURL(resolved.blob);
     } catch (e) {
       return oldUrl || null;
     }
-    globalAvatarBlobUrls[name] = url;
-    globalAvatarUrlKeys[name] = key;
+    globalAvatarBlobUrls[cacheKey] = url;
+    globalAvatarUrlKeys[cacheKey] = verKey;
     if (oldUrl) {
       // 等本轮消息都换上新链接后再释放旧链接，避免正在显示的图片被提前失效
       setTimeout(function () {
@@ -588,15 +563,21 @@
     return url;
   }
 
-  // 角色被删除或头像被清空时，回收对应的旧链接，避免内存只增不减
+  // 角色被删除或头像/差分被清空时，回收对应的旧链接，避免内存只增不减
   function pruneAvatarUrlCache(fullStoreMap) {
     if (!fullStoreMap) return;
-    Object.keys(globalAvatarBlobUrls).forEach(function (name) {
+    Object.keys(globalAvatarBlobUrls).forEach(function (cacheKey) {
+      var sepIdx = cacheKey.indexOf('#');
+      var name = sepIdx === -1 ? cacheKey : cacheKey.slice(0, sepIdx);
+      var slot = sepIdx === -1 ? 'calm' : cacheKey.slice(sepIdx + 1);
       var rec = fullStoreMap[name];
-      if (rec && rec.imageBlob) return;
-      var url = globalAvatarBlobUrls[name];
-      delete globalAvatarBlobUrls[name];
-      delete globalAvatarUrlKeys[name];
+      if (rec) {
+        if (slot === 'calm' && rec.imageBlob) return;
+        if (slot !== 'calm' && rec.expressions && rec.expressions[slot]) return;
+      }
+      var url = globalAvatarBlobUrls[cacheKey];
+      delete globalAvatarBlobUrls[cacheKey];
+      delete globalAvatarUrlKeys[cacheKey];
       if (url) {
         try { URL.revokeObjectURL(url); } catch (e) {}
       }
@@ -733,6 +714,15 @@
     });
   }
 
+  /** 头像缩放：面板存百分比（100~150，默认 100），基准 44px → 44px~66px */
+  function normalizeAvatarSize(v) {
+    var scale = parseFloat(v);
+    if (isNaN(scale)) scale = 100;
+    if (scale < 100) scale = 100;
+    if (scale > 150) scale = 150;
+    return Math.round(44 * scale / 100) + 'px';
+  }
+
   /** 圆角：面板存的是 px（旧版本存过 "50%" 这类百分号值，超出 0~24px 时回落默认 10px） */
   function normalizeRadius(v) {
     var n = parseFloat(v);
@@ -767,6 +757,8 @@
       }
 
       if (!cfg) return;
+      // 头像缩放：100% = 44px，150% = 66px
+      el.style.setProperty('--cb-avatar-size', normalizeAvatarSize(cfg.style_avatarScale));
       // 圆角总控：气泡 / 头像 / 便签共用（style_avatarRadius 键名保留，兼容旧配置）
       el.style.setProperty('--n-r', normalizeRadius(cfg.style_avatarRadius));
 
@@ -862,15 +854,15 @@
       var name = msg.getAttribute('data-name');
       if (!name) continue;
       var charData = avatarDataMap[name];
-      if (charData && charData.imageBlob) {
-        var url = getAvatarUrl(name, charData);
-        if (url) {
-          var box = msg.querySelector('.cb-avatar');
-          if (box) {
-            var existingImg = box.querySelector('img');
-            if (!existingImg || existingImg.src !== url) {
-              box.innerHTML = '<img src="' + url + '" alt="' + esc(name) + '"/>';
-            }
+      if (!charData) continue;
+      var exprId = msg.getAttribute('data-expression') || 'calm';
+      var url = getAvatarUrl(name, charData, exprId);
+      if (url) {
+        var box = msg.querySelector('.cb-avatar');
+        if (box) {
+          var existingImg = box.querySelector('img');
+          if (!existingImg || existingImg.src !== url) {
+            box.innerHTML = '<img src="' + url + '" alt="' + esc(name) + '"/>';
           }
         }
       }
@@ -1068,7 +1060,7 @@
   if (typeof window !== 'undefined') {
     window.BubbleParser = {
       parseLine: parseLine,
-      getMoodRenderState: getMoodRenderState,
+      getExpressionState: getExpressionState,
       getAutoCharColor: getAutoCharColor,
       renderName: renderName,
       getAlignClass: getAlignClass,
@@ -1080,22 +1072,23 @@
       loadAvatarsFromMap: loadAvatarsFromMap,
       getSyncMeta: getSyncMeta,
       getAvatarStoreData: getAvatarStoreData,
+      getAvatarUrl: getAvatarUrl,
       getAllConfigs: getAllConfigs,
       globalAvatarBlobUrls: globalAvatarBlobUrls,
       snapFxMarks: snapFxMarks,
-      getMoodVars: getMoodVars,
       buildNarration: buildNarration,
       buildMessage: buildMessage,
       buildFx: buildFx,
       buildInfo: buildInfo,
-      buildDivider: buildDivider
+      buildDivider: buildDivider,
+      defaultExpression: DEFAULT_EXPRESSION
     };
   }
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       parseLine: parseLine,
-      getMoodRenderState: getMoodRenderState,
+      getExpressionState: getExpressionState,
       getAutoCharColor: getAutoCharColor,
       renderName: renderName,
       getAlignClass: getAlignClass,
@@ -1108,13 +1101,16 @@
       stripMdEmphasis: stripMdEmphasis,
       esc: esc,
       applyGlobalStyles: applyGlobalStyles,
+      loadAvatarsFromMap: loadAvatarsFromMap,
+      getAvatarUrl: getAvatarUrl,
       buildDivider: buildDivider,
       buildNarration: buildNarration,
       buildMessage: buildMessage,
       buildFx: buildFx,
       buildInfo: buildInfo,
-      // 仅测试用：词表本身（不在 window.BubbleParser 上暴露，避免扩大运行时接口）
-      moodColorGroups: MOOD_COLOR_GROUPS
+      // 仅测试用：表情表与默认表情
+      expressionGroups: EXPRESSION_GROUPS,
+      defaultExpression: DEFAULT_EXPRESSION
     };
   }
 })();
@@ -1256,6 +1252,7 @@
           color: data.color || '#60a5fa',
           hsl: data.hsl || { h: 210, s: 80, l: 60 },
           imageBlob: data.imageBlob || null,
+          expressions: data.expressions || {},
           fileSize: data.imageBlob ? data.imageBlob.size : 0,
           updatedAt: Date.now()
         };
@@ -1626,10 +1623,27 @@
     callback: null
   };
 
+  // 除默认表情「静」(calm，直接使用 imageBlob) 外的 8 个差分表情（面板抽屉栏 2 行 × 4 列）
+  var EXPR_DIFF_LIST = [
+    { id: 'joy', name: '喜' },
+    { id: 'anger', name: '怒' },
+    { id: 'shy', name: '羞' },
+    { id: 'worry', name: '忧' },
+    { id: 'thought', name: '思' },
+    { id: 'sadness', name: '悲' },
+    { id: 'fear', name: '恐' },
+    { id: 'surprise', name: '惊' }
+  ];
+
+  // 二级弹窗内头像与差分预览的临时 Blob URL 缓存，切换或关闭时释放
+  var subModalPreviewUrls = {};
+
   var editCharState = {
     isUserMode: false,
     originalAlias: '',
     imageBlob: null,
+    expressions: {},
+    pendingCropTarget: 'calm',
     hsl: { h: 210, s: 80, l: 60 }
   };
 
@@ -1701,7 +1715,8 @@
       '.dc-hsl-wrap { display: flex !important; flex-direction: column !important; gap: 8px !important; background: #15161a !important; padding: 10px !important; border-radius: 10px !important; border: 1px solid rgba(255,255,255,0.07) !important; }',
       '.dc-hsl-row { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 12px !important; color: #a7adb6 !important; }',
       '.dc-hsl-row span { min-width: 42px !important; }',
-      '.dc-slider-hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) !important; height: 8px !important; border-radius: 4px !important; outline: none !important; }',
+      '#dc-panel-root-wrap .dc-hsl-wrap input[type="range"] { background: #2c2f36 !important; }',
+      '.dc-slider-hue { height: 6px !important; border-radius: 3px !important; outline: none !important; }',
       '.dc-fold-header { display: flex !important; align-items: center !important; justify-content: space-between !important; cursor: pointer !important; user-select: none !important; }',
       '.dc-fold-header:hover { opacity: 0.92 !important; }',
       '.dc-fold-body { display: flex !important; flex-direction: column !important; gap: 12px !important; margin-top: 10px !important; flex-shrink: 0 !important; min-height: min-content !important; }',
@@ -1718,7 +1733,26 @@
       '#dc-crop-modal { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: rgba(0,0,0,0.88) !important; z-index: 10000001 !important; display: none; align-items: center !important; justify-content: center !important; padding: 16px !important; box-sizing: border-box !important; }',
       '#dc-crop-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 320px !important; background: #1a1c1f !important; border-radius: 12px !important; padding: 16px !important; display: flex !important; flex-direction: column !important; gap: 12px !important; border: 1px solid rgba(255,255,255,0.09) !important; box-shadow: 0 20px 44px rgba(0,0,0,0.72) !important; box-sizing: border-box !important; }',
       '#dc-crop-canvas-wrap { width: 240px !important; height: 240px !important; margin: 0 auto !important; background: #15161a !important; border-radius: 10px !important; overflow: hidden !important; position: relative !important; cursor: grab !important; border: 1px dashed rgba(255,255,255,0.22) !important; touch-action: none !important; }',
-      '#dc-crop-canvas { width: 100% !important; height: 100% !important; display: block !important; }'
+      '#dc-crop-canvas { width: 100% !important; height: 100% !important; display: block !important; }',
+      '.dc-expr-drawer { width: 100% !important; background: #1a1c1f !important; border: 1px solid rgba(255,255,255,0.07) !important; border-radius: 8px !important; flex-shrink: 0 !important; box-sizing: border-box !important; }',
+      '.dc-expr-drawer-head { display: flex !important; align-items: center !important; justify-content: space-between !important; padding: 8px 10px !important; cursor: pointer !important; user-select: none !important; font-size: 12px !important; color: #eceef1 !important; }',
+      '.dc-expr-drawer-head:hover { background: rgba(255,255,255,0.04) !important; border-radius: 8px !important; }',
+      '.dc-expr-drawer-body { padding: 4px 10px 10px !important; flex-shrink: 0 !important; }',
+      '.dc-expr-drawer-body.dc-hidden { display: none !important; }',
+      '.dc-expr-import-bar { display: flex !important; flex-direction: column !important; gap: 4px !important; margin-bottom: 8px !important; }',
+      '.dc-expr-import-btn { width: 100% !important; font-size: 12px !important; padding: 5px 10px !important; text-align: center !important; }',
+      '.dc-expr-grid { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px !important; }',
+      '.dc-expr-slot { display: flex !important; flex-direction: column !important; align-items: center !important; gap: 4px !important; cursor: pointer !important; position: relative !important; min-width: 0 !important; }',
+      '.dc-expr-thumb { width: 100% !important; aspect-ratio: 1 / 1 !important; max-width: 58px !important; border-radius: 8px !important; background: #15161a !important; border: 1px dashed rgba(255,255,255,0.18) !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; color: #6f7680 !important; font-size: 18px !important; box-sizing: border-box !important; transition: border-color 0.15s !important; }',
+      '.dc-expr-slot.has-img .dc-expr-thumb { border-style: solid !important; border-color: rgba(110,168,254,0.45) !important; }',
+      '.dc-expr-slot:hover .dc-expr-thumb { border-color: #6ea8fe !important; color: #eceef1 !important; }',
+      '.dc-expr-thumb img { width: 100% !important; height: 100% !important; object-fit: cover !important; display: block !important; }',
+      '.dc-expr-label { font-size: 11.5px !important; font-weight: 600 !important; color: #a7adb6 !important; line-height: 1.2 !important; }',
+      '.dc-expr-slot.has-img .dc-expr-label { color: #eceef1 !important; }',
+      '.dc-expr-del { position: absolute !important; top: -4px !important; right: 2px !important; width: 16px !important; height: 16px !important; border-radius: 50% !important; background: rgba(20,22,25,0.92) !important; color: #a7adb6 !important; border: 1px solid rgba(255,255,255,0.16) !important; font-size: 11px !important; line-height: 1 !important; display: none; align-items: center !important; justify-content: center !important; cursor: pointer !important; padding: 0 !important; }',
+      '.dc-expr-slot.has-img .dc-expr-del { display: flex !important; }',
+      '.dc-expr-del:hover { background: #f2555a !important; color: #fff !important; border-color: #f2555a !important; }',
+      '.dc-default-expr-badge { position: absolute !important; bottom: 0 !important; right: 0 !important; background: rgba(20,22,25,0.88) !important; color: #eceef1 !important; font-size: 10px !important; font-weight: 700 !important; padding: 1px 4px !important; border-top-left-radius: 5px !important; line-height: 1.2 !important; }'
     ].join('\n');
     doc.head.appendChild(style);
 
@@ -1802,6 +1836,14 @@
       '            </select>',
       '          </div>',
       '          <div class="dc-hint">只改外框靠哪边；框内文字固定居中</div>',
+      '        </div>',
+      '        <div>',
+      '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🔍 头像缩放</span>',
+      '          <div class="dc-slider-row" style="margin-top:6px;">',
+      '            <input type="range" id="dc-avatar-scale-slider" min="100" max="150" value="100" style="flex:1;min-width:120px;">',
+      '            <span id="dc-avatar-scale-val-label" style="font-weight:600;min-width:42px;">100%</span>',
+      '          </div>',
+      '          <div class="dc-hint">缩放整个头像框（100% = 44px，最高 150% = 66px）</div>',
       '        </div>',
       '        <div>',
       '          <span style="font-weight:600;color:#f2f3f5;font-size:13px;">🔲 圆角</span>',
@@ -1953,13 +1995,38 @@
       '      <button class="dc-p-btn-close" id="dc-sub-close-btn">&times;</button>',
       '    </div>',
       '    <div class="dc-sub-content">',
-      '      <!-- 1. 顶部添加/裁剪头像 -->',
-      '      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:#232428;padding:12px;border-radius:8px;">',
+      '      <!-- 1. 顶部添加/裁剪头像（默认分类：静） + 表情差分抽屉栏（2行×4列） -->',
+      '      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:#232428;padding:12px;border-radius:8px;flex-shrink:0;">',
       '        <div id="dc-sub-avatar-circle" style="width:56px;height:56px;border-radius:10px;background:#404249;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(255,255,255,0.12);cursor:pointer;position:relative;">',
       '          <span id="dc-sub-avatar-ph" style="font-size:20px;color:#fff;font-weight:bold;">?</span>',
+      '          <span class="dc-default-expr-badge">静</span>',
       '        </div>',
       '        <input type="file" id="dc-file-input" accept="image/*" style="display:none;">',
-      '        <button class="dc-btn-secondary" id="dc-choose-img-btn" style="font-size:12px;padding:4px 12px;">📸 选择图片并裁剪头像</button>',
+      '        <button class="dc-btn-secondary" id="dc-choose-img-btn" style="font-size:12px;padding:4px 12px;">📸 选择图片并裁剪头像（静）</button>',
+      '        <div class="dc-hint" style="margin-top:0 !important;text-align:center;">默认分类为「静」；未设差分或模型乱输出时自动兜底使用</div>',
+      '        <!-- 表情差分抽屉栏：2 行 × 4 列（喜/怒/羞/忧 | 思/悲/恐/惊） -->',
+      '        <div class="dc-expr-drawer">',
+      '          <div class="dc-expr-drawer-head" id="dc-expr-fold-btn">',
+      '            <strong>🎭 表情差分</strong>',
+      '            <span id="dc-expr-fold-status" style="color:#949ba4;font-size:11.5px;">0/8 · ▼ 展开</span>',
+      '          </div>',
+      '          <div class="dc-expr-drawer-body dc-hidden" id="dc-expr-fold-body">',
+      '            <div class="dc-expr-import-bar">',
+      '              <input type="file" id="dc-expr-zip-input" accept=".zip,application/zip" style="display:none;">',
+      '              <button type="button" class="dc-btn-secondary dc-expr-import-btn" id="dc-expr-zip-btn">📦 从压缩包一键导入</button>',
+      '              <div class="dc-hint" style="margin-top:0 !important;text-align:center;">命名规范：静/喜/怒/羞/忧/思/悲/恐/惊.png（支持 jpg/webp/英文 id，可只放部分，自动居中裁剪）</div>',
+      '            </div>',
+      '            <div class="dc-expr-grid" id="dc-expr-grid">',
+      EXPR_DIFF_LIST.map(function (ex) {
+        return '              <div class="dc-expr-slot" data-expr-id="' + ex.id + '" title="点击上传「' + ex.name + '」差分头像">' +
+          '<button type="button" class="dc-expr-del" data-expr-del="' + ex.id + '" title="清除「' + ex.name + '」差分">&times;</button>' +
+          '<div class="dc-expr-thumb" id="dc-expr-thumb-' + ex.id + '">+</div>' +
+          '<span class="dc-expr-label">' + ex.name + '</span>' +
+          '</div>';
+      }).join('\n'),
+      '            </div>',
+      '          </div>',
+      '        </div>',
       '      </div>',
       '      <!-- 2. 角色名称（紧凑单行高） -->',
       '      <div style="display:flex;align-items:center;gap:8px;background:#232428;padding:8px 12px;border-radius:8px;">',
@@ -2139,17 +2206,94 @@
     hexInput.onchange = function () { updateHslColor(true); };
 
     var fileInput = doc.getElementById('dc-file-input');
-    doc.getElementById('dc-choose-img-btn').onclick = function () { fileInput.click(); };
-    circleBox.onclick = function () { fileInput.click(); };
+    doc.getElementById('dc-choose-img-btn').onclick = function () {
+      editCharState.pendingCropTarget = 'calm';
+      fileInput.click();
+    };
+    circleBox.onclick = function () {
+      editCharState.pendingCropTarget = 'calm';
+      fileInput.click();
+    };
+
+    var exprFoldBtn = doc.getElementById('dc-expr-fold-btn');
+    var exprFoldBody = doc.getElementById('dc-expr-fold-body');
+    if (exprFoldBtn && exprFoldBody) {
+      exprFoldBtn.onclick = function () {
+        exprFoldBody.classList.toggle('dc-hidden');
+        updateExprDrawerStatus();
+      };
+    }
+
+    var exprZipBtn = doc.getElementById('dc-expr-zip-btn');
+    var exprZipInput = doc.getElementById('dc-expr-zip-input');
+    if (exprZipBtn && exprZipInput) {
+      exprZipBtn.onclick = function () {
+        exprZipInput.click();
+      };
+      exprZipInput.onchange = function () {
+        var file = exprZipInput.files && exprZipInput.files[0];
+        exprZipInput.value = '';
+        if (!file) return;
+        exprZipBtn.disabled = true;
+        var origText = exprZipBtn.innerText;
+        exprZipBtn.innerText = '⏳ 正在解析压缩包…';
+        importExpressionsFromZip(file).then(function (summary) {
+          exprZipBtn.disabled = false;
+          exprZipBtn.innerText = origText;
+          if (summary.imported.length === 0) {
+            showToast('未匹配到符合规范的表情图片（命名如 静.png / 喜.png）');
+            return;
+          }
+          var msg = '已导入 ' + summary.imported.length + ' 张（' + summary.imported.join('/') + '）';
+          if (summary.skipped > 0) msg += '，跳过 ' + summary.skipped + ' 个';
+          msg += '，请点保存';
+          showToast(msg);
+        }).catch(function (err) {
+          exprZipBtn.disabled = false;
+          exprZipBtn.innerText = origText;
+          console.warn('[气泡系统] 压缩包导入失败:', err);
+          showToast('压缩包导入失败：' + (err && err.message ? err.message : '文件格式不支持'));
+        });
+      };
+    }
+
+    var exprGrid = doc.getElementById('dc-expr-grid');
+    if (exprGrid) {
+      exprGrid.querySelectorAll('.dc-expr-slot').forEach(function (slotEl) {
+        var exprId = slotEl.getAttribute('data-expr-id');
+        slotEl.onclick = function (e) {
+          if (e.target && e.target.closest('.dc-expr-del')) return;
+          editCharState.pendingCropTarget = exprId;
+          fileInput.click();
+        };
+      });
+      exprGrid.querySelectorAll('.dc-expr-del').forEach(function (delBtn) {
+        delBtn.onclick = function (e) {
+          e.stopPropagation();
+          var exprId = delBtn.getAttribute('data-expr-del');
+          if (exprId && editCharState.expressions) {
+            delete editCharState.expressions[exprId];
+            updateExprDiffGridUI();
+          }
+        };
+      });
+    }
 
     fileInput.onchange = function () {
       var file = fileInput.files[0];
       if (file) {
+        var targetSlot = editCharState.pendingCropTarget || 'calm';
         var reader = new FileReader();
         reader.onload = function (e) {
           openCropper(e.target.result, function (blob) {
-            editCharState.imageBlob = blob;
-            updateSubModalAvatarPreview(blob);
+            if (targetSlot === 'calm') {
+              editCharState.imageBlob = blob;
+              updateSubModalAvatarPreview(blob);
+            } else {
+              if (!editCharState.expressions) editCharState.expressions = {};
+              editCharState.expressions[targetSlot] = blob;
+              updateExprDiffGridUI();
+            }
           });
           fileInput.value = '';
         };
@@ -2172,13 +2316,22 @@
       }
       var newAlias = name.toLowerCase();
       var oldAlias = editCharState.originalAlias;
+      var exprPayload = {};
+      if (editCharState.expressions) {
+        EXPR_DIFF_LIST.forEach(function (ex) {
+          if (editCharState.expressions[ex.id]) {
+            exprPayload[ex.id] = editCharState.expressions[ex.id];
+          }
+        });
+      }
       saveAvatarData({
         alias: name,
         displayName: name,
         isUser: editCharState.isUserMode,
         color: hexRaw,
         hsl: editCharState.hsl,
-        imageBlob: editCharState.imageBlob
+        imageBlob: editCharState.imageBlob,
+        expressions: exprPayload
       }).then(function () {
         // 改名时删除旧名字下的旧记录，避免列表残留双份配置
         var cleanup = (oldAlias && oldAlias !== newAlias) ? deleteAvatar(oldAlias) : Promise.resolve();
@@ -2205,6 +2358,18 @@
       fxAlignSelect.onchange = function () {
         setConfigVal('style_fxAlign', fxAlignSelect.value);
         setConfigVal('style_infoAlign', fxAlignSelect.value);
+      };
+    }
+
+    var avatarScaleSlider = doc.getElementById('dc-avatar-scale-slider');
+    if (avatarScaleSlider) {
+      avatarScaleSlider.oninput = function () {
+        var scale = parseInt(avatarScaleSlider.value, 10);
+        if (isNaN(scale)) scale = 100;
+        if (scale < 100) scale = 100;
+        if (scale > 150) scale = 150;
+        doc.getElementById('dc-avatar-scale-val-label').innerText = scale + '%';
+        setConfigVal('style_avatarScale', String(scale));
       };
     }
 
@@ -2453,14 +2618,267 @@
     setupCropperEvents();
   }
 
+  /* ---------------- 表情差分压缩包一键导入（纯原生 ZIP 解析，零依赖） ---------------- */
+  var EXPR_FILE_NAME_MAP = {
+    '静': 'calm', 'calm': 'calm',
+    '喜': 'joy', 'joy': 'joy',
+    '怒': 'anger', 'anger': 'anger',
+    '羞': 'shy', 'shy': 'shy',
+    '忧': 'worry', 'worry': 'worry',
+    '思': 'thought', 'thought': 'thought',
+    '悲': 'sadness', 'sadness': 'sadness',
+    '恐': 'fear', 'fear': 'fear',
+    '惊': 'surprise', 'surprise': 'surprise'
+  };
+  var EXPR_ID_TO_NAME = {
+    calm: '静', joy: '喜', anger: '怒', shy: '羞', worry: '忧',
+    thought: '思', sadness: '悲', fear: '恐', surprise: '惊'
+  };
+  var EXPR_IMG_EXT_MIME = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    avif: 'image/avif'
+  };
+
+  function decodeZipEntryName(bytes, isUtf8) {
+    if (typeof TextDecoder === 'function') {
+      if (isUtf8) {
+        try { return new TextDecoder('utf-8').decode(bytes); } catch (e) {}
+      } else {
+        // 兼容 Windows 旧版压缩工具以 GBK 编码写入中文文件名
+        try { return new TextDecoder('gb18030').decode(bytes); } catch (e) {}
+        try { return new TextDecoder('utf-8').decode(bytes); } catch (e) {}
+      }
+    }
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return s;
+  }
+
+  function inflateRawBytes(compressed) {
+    if (typeof DecompressionStream !== 'function') {
+      return Promise.reject(new Error('当前浏览器不支持解压 DEFLATE，请用「仅存储(STORE)」方式打包或升级浏览器'));
+    }
+    var ds = new DecompressionStream('deflate-raw');
+    var stream = new Blob([compressed]).stream().pipeThrough(ds);
+    return new Response(stream).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+  }
+
+  function parseZipEntries(arrayBuffer) {
+    var view = new DataView(arrayBuffer);
+    var bytes = new Uint8Array(arrayBuffer);
+    var len = bytes.length;
+    if (len < 22) throw new Error('压缩包文件无效');
+
+    // 从尾部向前定位 End of Central Directory (0x06054b50)
+    var minOffset = Math.max(0, len - 65557);
+    var eocdOffset = -1;
+    for (var i = len - 22; i >= minOffset; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    if (eocdOffset === -1) throw new Error('未找到 ZIP 目录记录，请确认是 .zip 格式（暂不支持 .rar / .7z）');
+
+    var totalEntries = view.getUint16(eocdOffset + 10, true);
+    var cdOffset = view.getUint32(eocdOffset + 16, true);
+    var entries = [];
+    var pos = cdOffset;
+
+    for (var idx = 0; idx < totalEntries && pos + 46 <= len; idx++) {
+      if (view.getUint32(pos, true) !== 0x02014b50) break;
+      var gpFlag = view.getUint16(pos + 8, true);
+      var method = view.getUint16(pos + 10, true);
+      var compSize = view.getUint32(pos + 20, true);
+      var nameLen = view.getUint16(pos + 28, true);
+      var extraLen = view.getUint16(pos + 30, true);
+      var commentLen = view.getUint16(pos + 32, true);
+      var localHeaderOffset = view.getUint32(pos + 42, true);
+
+      var nameBytes = bytes.subarray(pos + 46, pos + 46 + nameLen);
+      var fullName = decodeZipEntryName(nameBytes, (gpFlag & 0x0800) !== 0);
+      pos += 46 + nameLen + extraLen + commentLen;
+
+      if (!fullName || fullName.slice(-1) === '/') continue;
+      if (fullName.indexOf('__MACOSX/') !== -1) continue;
+
+      if (localHeaderOffset + 30 > len || view.getUint32(localHeaderOffset, true) !== 0x04034b50) continue;
+      var lhNameLen = view.getUint16(localHeaderOffset + 26, true);
+      var lhExtraLen = view.getUint16(localHeaderOffset + 28, true);
+      var dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+      var dataEnd = dataStart + compSize;
+      if (dataEnd > len) continue;
+
+      entries.push({
+        fullName: fullName,
+        method: method,
+        compressed: bytes.subarray(dataStart, dataEnd)
+      });
+    }
+    return entries;
+  }
+
+  function matchExprSlotFromZipName(fullName) {
+    var base = String(fullName || '').replace(/\\/g, '/').split('/').pop() || '';
+    if (!base || base.indexOf('._') === 0) return null;
+    var dotIdx = base.lastIndexOf('.');
+    if (dotIdx <= 0) return null;
+    var ext = base.slice(dotIdx + 1).toLowerCase();
+    var mime = EXPR_IMG_EXT_MIME[ext];
+    if (!mime) return null;
+    var stem = base.slice(0, dotIdx).trim().toLowerCase();
+    var slotId = EXPR_FILE_NAME_MAP[stem];
+    if (!slotId) return null;
+    return { slotId: slotId, mime: mime, base: base };
+  }
+
+  function cropBlobCenterSquare(rawBlob) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(rawBlob);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (!w || !h) { URL.revokeObjectURL(url); reject(new Error('图片尺寸无效')); return; }
+          var side = Math.min(w, h);
+          var sx = Math.floor((w - side) / 2);
+          var sy = Math.floor((h - side) / 2);
+          var outCanvas = doc.createElement('canvas');
+          outCanvas.width = 256;
+          outCanvas.height = 256;
+          var ctx = outCanvas.getContext('2d');
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, 256, 256);
+          outCanvas.toBlob(function (pngBlob) {
+            URL.revokeObjectURL(url);
+            if (pngBlob) resolve(pngBlob);
+            else reject(new Error('图片转换失败'));
+          }, 'image/png');
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('图片解码失败'));
+      };
+      img.src = url;
+    });
+  }
+
+  function importExpressionsFromZip(file) {
+    return file.arrayBuffer().then(function (ab) {
+      var entries = parseZipEntries(ab);
+      var imported = [];
+      var skipped = 0;
+      var matched = [];
+
+      entries.forEach(function (entry) {
+        var info = matchExprSlotFromZipName(entry.fullName);
+        if (!info) { skipped++; return; }
+        matched.push({ entry: entry, info: info });
+      });
+
+      var chain = Promise.resolve();
+      matched.forEach(function (m) {
+        chain = chain.then(function () {
+          var extractPromise;
+          if (m.entry.method === 0) {
+            extractPromise = Promise.resolve(m.entry.compressed);
+          } else if (m.entry.method === 8) {
+            extractPromise = inflateRawBytes(m.entry.compressed);
+          } else {
+            skipped++;
+            return null;
+          }
+          return extractPromise.then(function (rawBytes) {
+            var rawBlob = new Blob([rawBytes], { type: m.info.mime });
+            return cropBlobCenterSquare(rawBlob);
+          }).then(function (pngBlob) {
+            if (m.info.slotId === 'calm') {
+              editCharState.imageBlob = pngBlob;
+            } else {
+              if (!editCharState.expressions) editCharState.expressions = {};
+              editCharState.expressions[m.info.slotId] = pngBlob;
+            }
+            imported.push(EXPR_ID_TO_NAME[m.info.slotId]);
+          }).catch(function () {
+            skipped++;
+          });
+        });
+      });
+
+      return chain.then(function () {
+        if (imported.length > 0) {
+          var nameVal = (doc.getElementById('dc-char-name-input') && doc.getElementById('dc-char-name-input').value) || '';
+          var colorVal = (doc.getElementById('dc-color-hex-input') && doc.getElementById('dc-color-hex-input').value) || '#60a5fa';
+          updateSubModalAvatarPreview(editCharState.imageBlob, nameVal, colorVal);
+          updateExprDiffGridUI();
+        }
+        return { imported: imported, skipped: skipped };
+      });
+    });
+  }
+
+  function setPreviewUrl(slotKey, blob) {
+    if (subModalPreviewUrls[slotKey]) {
+      try { URL.revokeObjectURL(subModalPreviewUrls[slotKey]); } catch (e) {}
+      delete subModalPreviewUrls[slotKey];
+    }
+    if (!blob) return '';
+    var url = URL.createObjectURL(blob);
+    subModalPreviewUrls[slotKey] = url;
+    return url;
+  }
+
+  function updateExprDrawerStatus() {
+    var statusEl = doc.getElementById('dc-expr-fold-status');
+    var bodyEl = doc.getElementById('dc-expr-fold-body');
+    if (!statusEl) return;
+    var count = 0;
+    var map = editCharState.expressions || {};
+    EXPR_DIFF_LIST.forEach(function (ex) {
+      if (map[ex.id]) count++;
+    });
+    var isHidden = !bodyEl || bodyEl.classList.contains('dc-hidden');
+    statusEl.innerText = count + '/' + EXPR_DIFF_LIST.length + ' · ' + (isHidden ? '▼ 展开' : '▲ 收起');
+  }
+
+  function updateExprDiffGridUI() {
+    var map = editCharState.expressions || {};
+    EXPR_DIFF_LIST.forEach(function (ex) {
+      var thumb = doc.getElementById('dc-expr-thumb-' + ex.id);
+      if (!thumb) return;
+      var slot = thumb.closest('.dc-expr-slot');
+      var blob = map[ex.id] || null;
+      if (blob) {
+        var url = setPreviewUrl(ex.id, blob);
+        thumb.innerHTML = '<img src="' + url + '" alt="' + ex.name + '">';
+        if (slot) slot.classList.add('has-img');
+      } else {
+        setPreviewUrl(ex.id, null);
+        thumb.innerHTML = '+';
+        if (slot) slot.classList.remove('has-img');
+      }
+    });
+    updateExprDrawerStatus();
+  }
+
   function updateSubModalAvatarPreview(blob, displayName, color) {
     var circleBox = doc.getElementById('dc-sub-avatar-circle');
+    var badge = '<span class="dc-default-expr-badge">静</span>';
     if (blob) {
-      var url = URL.createObjectURL(blob);
-      circleBox.innerHTML = '<img src="' + url + '" style="width:100%;height:100%;object-fit:cover;">';
+      var url = setPreviewUrl('calm', blob);
+      circleBox.innerHTML = '<img src="' + url + '" style="width:100%;height:100%;object-fit:cover;">' + badge;
     } else {
-      var initial = displayName ? displayName.charAt(0) : '?';
-      circleBox.innerHTML = '<span style="font-size:20px;color:#fff;font-weight:bold;">' + initial + '</span>';
+      setPreviewUrl('calm', null);
+      var initial = displayName ? escHtml(displayName.charAt(0)) : '?';
+      circleBox.innerHTML = '<span style="font-size:20px;color:#fff;font-weight:bold;">' + initial + '</span>' + badge;
       circleBox.style.background = color || '#60a5fa';
     }
   }
@@ -2468,6 +2886,8 @@
   function openSubModalForCreate() {
     editCharState.originalAlias = '';
     editCharState.imageBlob = null;
+    editCharState.expressions = {};
+    editCharState.pendingCropTarget = 'calm';
     editCharState.hsl = { h: 210, s: 80, l: 60 };
     doc.getElementById('dc-char-name-input').value = '';
     doc.getElementById('dc-sub-modal-title').innerText = editCharState.isUserMode ? '➕ 添加用户角色' : '➕ 添加角色配置';
@@ -2479,6 +2899,9 @@
     doc.getElementById('dc-color-hex-input').value = '#60a5fa';
     doc.getElementById('dc-color-preview-block').style.background = '#60a5fa';
     updateSubModalAvatarPreview(null, '?', '#60a5fa');
+    var foldBody = doc.getElementById('dc-expr-fold-body');
+    if (foldBody) foldBody.classList.add('dc-hidden');
+    updateExprDiffGridUI();
 
     doc.getElementById('dc-sub-modal').style.display = 'flex';
   }
@@ -2486,6 +2909,8 @@
   function openSubModalForEdit(item) {
     editCharState.originalAlias = item.alias;
     editCharState.imageBlob = item.imageBlob;
+    editCharState.expressions = Object.assign({}, item.expressions || {});
+    editCharState.pendingCropTarget = 'calm';
     editCharState.isUserMode = !!item.isUser;
     
     doc.getElementById('dc-char-name-input').value = item.displayName || item.alias;
@@ -2503,6 +2928,9 @@
     doc.getElementById('dc-color-preview-block').style.background = colorHex;
     
     updateSubModalAvatarPreview(item.imageBlob, item.displayName || item.alias, colorHex);
+    var foldBody = doc.getElementById('dc-expr-fold-body');
+    if (foldBody) foldBody.classList.add('dc-hidden');
+    updateExprDiffGridUI();
     doc.getElementById('dc-sub-modal').style.display = 'flex';
   }
 
@@ -2591,6 +3019,18 @@
     getConfigVal('style_fxAlign', 'center').then(function (val) {
       var el = doc.getElementById('dc-fx-align-select');
       if (el) el.value = val;
+    });
+
+    // 头像缩放：100%~150%（100% = 44px，150% = 66px）
+    getConfigVal('style_avatarScale', '100').then(function (scaleVal) {
+      var scale = parseInt(scaleVal, 10);
+      if (isNaN(scale)) scale = 100;
+      if (scale < 100) scale = 100;
+      if (scale > 150) scale = 150;
+      var slider = doc.getElementById('dc-avatar-scale-slider');
+      var label = doc.getElementById('dc-avatar-scale-val-label');
+      if (slider) slider.value = scale;
+      if (label) label.innerText = scale + '%';
     });
 
     // 圆角：px 总控。旧版本存的是 "50%" 这类百分比 → 回落到新默认 10px（迁移见 migrateVisualDefaults）
@@ -3157,6 +3597,7 @@ const STORAGE_KEY = 'dc_bubble_extension_settings';
 // 默认配置项
 const defaultSettings = {
   enabled: true,
+  avatarScale: 100,
   avatarRadius: '10px',
   bubbleOpacity: 0.11,
   dialogueFontSize: 16,
@@ -3183,6 +3624,10 @@ function loadSettings() {
   // 与管理面板配置同步
   try {
     const panelCfg = JSON.parse(localStorage.getItem('dc_config_meta') || '{}');
+    if (panelCfg.style_avatarScale !== undefined) {
+      const s = parseInt(panelCfg.style_avatarScale, 10);
+      settings.avatarScale = isNaN(s) ? 100 : Math.min(150, Math.max(100, s));
+    }
     if (panelCfg.style_avatarRadius) settings.avatarRadius = panelCfg.style_avatarRadius;
     if (panelCfg.style_bubbleOpacity) settings.bubbleOpacity = panelCfg.style_bubbleOpacity;
     if (panelCfg.style_dialogueFontSize) settings.dialogueFontSize = parseFloat(panelCfg.style_dialogueFontSize);
@@ -3244,10 +3689,13 @@ function loadAvatarStore(force = false) {
  * `消息 DOM 里的 .avatar img` 与 `/characters/<avatar>`（角色卡封面），结果是"没配头像的角色
  * 全都顶着角色卡封面"，与设计稿（首字占位块）不一致、也不受面板控制。现在头像只有一个来源，行为可预期。
  */
-function resolveAvatarUrl(speakerName) {
+function resolveAvatarUrl(speakerName, exprId) {
   if (!speakerName) return null;
   const cleanSpeaker = speakerName.trim().toLowerCase();
   const blobMap = (window.BubbleParser && window.BubbleParser.globalAvatarBlobUrls) || window._dc_blob_urls || {};
+  if (exprId && exprId !== 'calm' && blobMap[cleanSpeaker + '#' + exprId]) {
+    return blobMap[cleanSpeaker + '#' + exprId];
+  }
   return blobMap[cleanSpeaker] || null;
 }
 
@@ -3805,8 +4253,8 @@ function renderBubbleMessage(mesEl) {
       } else if (!item.isBubble) {
         renderedNodes.push(BP.buildNarration(item, cfg));
       } else {
-        // 头像由插件侧解析（面板上传的头像 / 酒馆原生头像），交给共享构造器输出
-        renderedNodes.push(BP.buildMessage(item, cfg, avatarDataMap, resolveAvatarUrl(item.name)));
+        // 头像由插件侧解析（面板上传的头像及对应表情差分），交给共享构造器输出
+        renderedNodes.push(BP.buildMessage(item, cfg, avatarDataMap, resolveAvatarUrl(item.name, item.expressionId)));
       }
     }
 

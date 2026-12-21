@@ -133,4 +133,48 @@ if (parserVer && panelVer && parserVer === panelVer && bothHaveStores(parserSrc)
   process.exit(1);
 }
 
+console.log('11. Checking 头像缩放滑条位置与 CSS 变量联动:');
+const scaleIdx = panelSrc.indexOf('id="dc-avatar-scale-slider"');
+const radiusIdx = panelSrc.indexOf('id="dc-radius-slider"');
+if (scaleIdx > -1 && radiusIdx > -1 && scaleIdx < radiusIdx &&
+    panelSrc.includes('min="100" max="150" value="100"') &&
+    panelSrc.includes("'style_avatarScale'") &&
+    styleSrc.includes('--cb-avatar-size: 44px') &&
+    parserSrc.includes('--cb-avatar-size')) {
+  console.log('✓ 头像缩放滑条（100%~150%）位于圆角调节上方，并与 --cb-avatar-size 联动');
+} else {
+  console.error('✗ 头像缩放滑条缺失、位置不对或未与样式联动');
+  process.exit(1);
+}
+
+console.log('12. Checking 默认头像分类「静」与 2×4 表情差分抽屉栏:');
+const chooseBtnIdx = panelSrc.indexOf('id="dc-choose-img-btn"');
+const exprDrawerIdx = panelSrc.indexOf('id="dc-expr-fold-btn"');
+const exprGridMatches = panelSrc.match(/data-expr-id="/g) || [];
+if (chooseBtnIdx > -1 && exprDrawerIdx > chooseBtnIdx &&
+    panelSrc.includes('选择图片并裁剪头像（静）') &&
+    panelSrc.includes('grid-template-columns: repeat(4, minmax(0, 1fr))') &&
+    panelSrc.includes('EXPR_DIFF_LIST') &&
+    parserSrc.includes("var DEFAULT_EXPRESSION = { id: 'calm', name: '静' }")) {
+  console.log('✓ 默认分类已标为「静」，选择按钮下方有 2×4 表情差分抽屉栏，引擎默认兜底「静」(calm)');
+} else {
+  console.error('✗ 默认分类「静」或 2×4 表情差分抽屉栏校验失败', { chooseBtnIdx, exprDrawerIdx, exprGridMatches: exprGridMatches.length });
+  process.exit(1);
+}
+
+console.log('13. Checking 表情差分压缩包一键导入（纯原生 ZIP，零依赖）:');
+const zipBtnIdx = panelSrc.indexOf('id="dc-expr-zip-btn"');
+const gridIdx = panelSrc.indexOf('id="dc-expr-grid"');
+if (zipBtnIdx > -1 && gridIdx > zipBtnIdx &&
+    panelSrc.includes('function parseZipEntries') &&
+    panelSrc.includes('function importExpressionsFromZip') &&
+    panelSrc.includes('function matchExprSlotFromZipName') &&
+    panelSrc.includes('DecompressionStream') &&
+    ['静', '喜', '怒', '羞', '忧', '思', '悲', '恐', '惊'].every((n) => panelSrc.includes(`'${n}':`))) {
+  console.log('✓ 表情差分一键导入按钮、纯原生 ZIP 解析与 9 类单字映射校验通过');
+} else {
+  console.error('✗ 表情差分压缩包一键导入校验失败');
+  process.exit(1);
+}
+
 console.log('\n🎉 All unification tests passed 100%!');

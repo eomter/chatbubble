@@ -14,6 +14,7 @@ const STORAGE_KEY = 'dc_bubble_extension_settings';
 // 默认配置项
 const defaultSettings = {
   enabled: true,
+  avatarScale: 100,
   avatarRadius: '10px',
   bubbleOpacity: 0.11,
   dialogueFontSize: 16,
@@ -40,6 +41,10 @@ function loadSettings() {
   // 与管理面板配置同步
   try {
     const panelCfg = JSON.parse(localStorage.getItem('dc_config_meta') || '{}');
+    if (panelCfg.style_avatarScale !== undefined) {
+      const s = parseInt(panelCfg.style_avatarScale, 10);
+      settings.avatarScale = isNaN(s) ? 100 : Math.min(150, Math.max(100, s));
+    }
     if (panelCfg.style_avatarRadius) settings.avatarRadius = panelCfg.style_avatarRadius;
     if (panelCfg.style_bubbleOpacity) settings.bubbleOpacity = panelCfg.style_bubbleOpacity;
     if (panelCfg.style_dialogueFontSize) settings.dialogueFontSize = parseFloat(panelCfg.style_dialogueFontSize);
@@ -101,10 +106,13 @@ function loadAvatarStore(force = false) {
  * `消息 DOM 里的 .avatar img` 与 `/characters/<avatar>`（角色卡封面），结果是"没配头像的角色
  * 全都顶着角色卡封面"，与设计稿（首字占位块）不一致、也不受面板控制。现在头像只有一个来源，行为可预期。
  */
-function resolveAvatarUrl(speakerName) {
+function resolveAvatarUrl(speakerName, exprId) {
   if (!speakerName) return null;
   const cleanSpeaker = speakerName.trim().toLowerCase();
   const blobMap = (window.BubbleParser && window.BubbleParser.globalAvatarBlobUrls) || window._dc_blob_urls || {};
+  if (exprId && exprId !== 'calm' && blobMap[cleanSpeaker + '#' + exprId]) {
+    return blobMap[cleanSpeaker + '#' + exprId];
+  }
   return blobMap[cleanSpeaker] || null;
 }
 
@@ -662,8 +670,8 @@ function renderBubbleMessage(mesEl) {
       } else if (!item.isBubble) {
         renderedNodes.push(BP.buildNarration(item, cfg));
       } else {
-        // 头像由插件侧解析（面板上传的头像 / 酒馆原生头像），交给共享构造器输出
-        renderedNodes.push(BP.buildMessage(item, cfg, avatarDataMap, resolveAvatarUrl(item.name)));
+        // 头像由插件侧解析（面板上传的头像及对应表情差分），交给共享构造器输出
+        renderedNodes.push(BP.buildMessage(item, cfg, avatarDataMap, resolveAvatarUrl(item.name, item.expressionId)));
       }
     }
 

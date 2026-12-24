@@ -41,7 +41,7 @@
 1. 打开酒馆 → 顶栏 **扩展** 面板 → **安装扩展**
 2. 粘贴仓库地址：
    ```text
-   https://github.com/eomter/SillyTavern-ChatBubble
+   https://github.com/eomter/chatbubble
    ```
 3. 分支填 `main`，选择安装范围（全部用户 / 仅自己），点安装
 4. F5 刷新，在扩展列表里找到 **「气泡渲染」** 并启用

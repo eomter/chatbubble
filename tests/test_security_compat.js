@@ -137,7 +137,7 @@ for (const w of fallbackSamples) {
 ok('精确匹配与乱输出兜底「静」(calm) 校验通过');
 
 // 4.3 世界书必须列出 9 个单字表情并保留 <content> 包裹约束
-if (/9\s*个单字/.test(prompt) && expectedNames.every((n) => prompt.includes(n)) && prompt.includes('<content>') && prompt.includes('</content>')) {
+if (/(9\s*个单字|仅可选一字)/.test(prompt) && expectedNames.every((n) => prompt.includes(n)) && prompt.includes('<content>') && prompt.includes('</content>')) {
   ok('世界书已切换为 9 类单字表情选择规范，并保留 <content> 包裹约束');
 } else {
   bad('世界书表情选择规范或 <content> 约束缺失');

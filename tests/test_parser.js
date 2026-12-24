@@ -363,4 +363,25 @@ if (size100 === '44px' && size150 === '66px' && sizeClampHigh === '66px' && size
   process.exit(1);
 }
 
+// 17. 头像圆角独立控制（0%~50%，兼容旧版 px 值换算，不覆盖气泡 --n-r）
+const radRoot = {
+  classList: { contains: (c) => c === 'cb-root', add: () => {}, remove: () => {} },
+  style: { props: {}, setProperty(k, v) { this.props[k] = v; } }
+};
+applyGlobalStyles({ style_avatarRadius: '50%' }, radRoot);
+const r50 = radRoot.style.props['--cb-avatar-radius'];
+const nRUnchanged = radRoot.style.props['--n-r'] === undefined;
+applyGlobalStyles({ style_avatarRadius: '10px' }, radRoot);
+const rFromPx = radRoot.style.props['--cb-avatar-radius'];
+applyGlobalStyles({ style_avatarRadius: '80%' }, radRoot);
+const rClampHigh = radRoot.style.props['--cb-avatar-radius'];
+applyGlobalStyles({ style_avatarRadius: '' }, radRoot);
+const rDefault = radRoot.style.props['--cb-avatar-radius'];
+if (r50 === '50%' && nRUnchanged && rFromPx === '23%' && rClampHigh === '50%' && rDefault === '25%') {
+  console.log('✓ 头像圆角 --cb-avatar-radius 独立控制与旧 px 换算测试通过');
+} else {
+  console.error('✗ 头像圆角测试失败', { r50, nRUnchanged, rFromPx, rClampHigh, rDefault });
+  process.exit(1);
+}
+
 console.log('\n🎉 所有单元测试顺利通过！');

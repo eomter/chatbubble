@@ -44,13 +44,13 @@ assert(styleCss.includes('translate(5px, -0.5px)'), '全角感叹号/问号的�
 assert(parserJs.includes('cb-cjk-shift'), 'parser.js 必须给含 ！/？ 的音效文本加上位移类');
 console.log('✓ 全角标点 5px 重心补偿保留 验证通过');
 
-// 4. 圆角总控：气泡 / 头像 / 便签共用同一个 token
-assert(styleCss.includes('border-radius: var(--n-r) !important;'), '气泡必须使用圆角总控 --n-r');
-assert(/\.cb-root \.cb-avatar \{[^}]*border-radius: var\(--n-r\)/.test(styleCss), '头像必须使用圆角总控 --n-r');
-assert(/\.cb-root \.info-card \{[^}]*border-radius: var\(--n-r\)/.test(styleCss), '信息便签必须使用圆角总控 --n-r');
+// 4. 圆角分离：气泡 / 便签固定使用 --n-r (10px)，头像独立使用 --cb-avatar-radius (0%~50%)
+assert(styleCss.includes('border-radius: var(--n-r) !important;'), '气泡必须使用 --n-r');
+assert(/\.cb-root \.cb-avatar \{[^}]*border-radius: var\(--cb-avatar-radius/.test(styleCss), '头像必须独立使用 --cb-avatar-radius');
+assert(/\.cb-root \.info-card \{[^}]*border-radius: var\(--n-r\)/.test(styleCss), '信息便签必须使用 --n-r');
 assert(styleCss.includes('--n-r: 10px') && styleCss.includes('--n-r-tail: min(3px, var(--n-r))'),
-  '圆角默认 10px、尾巴角 3px（且随圆角收缩）');
-console.log('✓ 圆角总控（气泡/头像/便签一致）验证通过');
+  '气泡/便签圆角默认 10px、尾巴角 3px');
+console.log('✓ 头像圆角独立（0%~50%）、气泡与便签保持 --n-r: 10px 验证通过');
 
 // 5. 情绪胶囊已移除（变更切换为 9 类单字表情系统，预留给头像表情差分）
 assert(!styleCss.includes('.cb-root .cb-mood'), 'style.css 不应再保留 .cb-mood 情绪胶囊样式');

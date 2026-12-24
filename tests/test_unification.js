@@ -3,11 +3,12 @@ const panelSrc = fs.readFileSync('src/panel/panel.js', 'utf8');
 const styleSrc = fs.readFileSync('src/engine/style.css', 'utf8');
 const parserSrc = fs.readFileSync('src/engine/parser.js', 'utf8');
 
-console.log('1. Checking outside click closing removed:');
-if (!panelSrc.includes("if (e.target === wrap) wrap.style.display = 'none'") && panelSrc.includes("doc.getElementById('dc-close-btn').onclick = function () { wrap.style.display = 'none'; };")) {
-  console.log('✓ Outside click closing removed; only close button closes wrap');
+console.log('1. Checking outside click closing removed & close triggers restyle:');
+if (!panelSrc.includes("if (e.target === wrap) wrap.style.display = 'none'") &&
+    /dc-close-btn'\)\.onclick = function \(\) \{\s*wrap\.style\.display = 'none';\s*triggerRestyle\(false\);\s*\};/.test(panelSrc)) {
+  console.log('✓ Outside click closing removed; close button closes wrap and triggers restyle');
 } else {
-  console.error('✗ Outside click check failed');
+  console.error('✗ Close button check failed');
   process.exit(1);
 }
 
@@ -28,8 +29,8 @@ if (!panelSrc.includes('dc-info-align-select') && !panelSrc.includes('dc-font-in
   console.error('✗ Separate info controls still present in panel.js');
   process.exit(1);
 }
-if (panelSrc.includes('💥 音效信息对齐') && panelSrc.includes('💥 音效信息')) {
-  console.log('✓ Panel labels clearly state unified: 💥 音效信息对齐 / 💥 音效信息');
+if (panelSrc.includes('音效信息对齐') && panelSrc.includes('音效信息')) {
+  console.log('✓ Panel labels clearly state unified: 音效信息对齐 / 音效信息');
 } else {
   console.error('✗ Unified labels missing in panel.js');
   process.exit(1);
@@ -72,20 +73,22 @@ if (styleSrc.includes('translate(5px, -0.5px)') && parserSrc.includes('cb-cjk-sh
 }
 
 console.log('6. Checking triple click title & explanation:');
-if (panelSrc.includes('✏️ 三击编辑') && !panelSrc.includes('在消息文本上连击 3 次快速呼出酒馆原生编辑框')) {
+if (panelSrc.includes('三击编辑') && !panelSrc.includes('在消息文本上连击 3 次快速呼出酒馆原生编辑框')) {
   console.log('✓ Renamed to 三击编辑 and explanation removed');
 } else {
   console.error('✗ Triple click edit naming / explanation check failed');
   process.exit(1);
 }
 
-console.log('7. Checking 圆角总控 + 旧值迁移:');
-if (panelSrc.includes('min="0" max="24" value="10"') &&
+console.log('7. Checking 头像圆角（0%~50%）+ 旧值迁移 + 下拉箭头:');
+if (panelSrc.includes('min="0" max="50" value="25"') &&
+    panelSrc.includes('>头像圆角<') &&
     panelSrc.includes('function migrateVisualDefaults') &&
-    panelSrc.includes("MIG_KEY = 'style_designRev'")) {
-  console.log('✓ 圆角已改为 px 总控（0~24，默认 10），并带一次性迁移');
+    panelSrc.includes("MIG_KEY = 'style_designRev'") &&
+    /\.dc-select \{[^}]*background-image: url\("data:image\/svg\+xml/.test(panelSrc)) {
+  console.log('✓ 头像圆角已独立为 0%~50%（默认 25%），且 .dc-select 内置自定义 SVG 下拉箭头');
 } else {
-  console.error('✗ 圆角总控 / 迁移函数缺失');
+  console.error('✗ 头像圆角 / 迁移函数 / 下拉箭头缺失');
   process.exit(1);
 }
 
@@ -112,9 +115,9 @@ if (panelSrc.includes('id="dc-font-mode"') &&
     panelSrc.includes('id="dc-render-enabled"') &&
     panelSrc.includes("'setting_renderEnabled'") &&
     // 位置要求：全局字体在「字体配置」最顶部；启用渲染在「三击编辑」下面
-    panelSrc.indexOf('🔠 全局字体') > -1 &&
-    panelSrc.indexOf('🔠 全局字体') < panelSrc.indexOf('📜 旁白字体') &&
-    panelSrc.indexOf('👀 启用渲染') > panelSrc.indexOf('✏️ 三击编辑')) {
+    panelSrc.indexOf('全局字体') > -1 &&
+    panelSrc.indexOf('全局字体') < panelSrc.indexOf('旁白字体') &&
+    panelSrc.indexOf('启用渲染') > panelSrc.indexOf('三击编辑')) {
   console.log('✓ 字体配置顶部有全局字体（在线/本地下拉 + 右侧对应控件 + 清除），其它功能的三击编辑下面有启用渲染开关');
 } else {
   console.error('✗ 全局字体 / 启用渲染开关缺失，或位置/精简形态不对');
@@ -152,7 +155,8 @@ const chooseBtnIdx = panelSrc.indexOf('id="dc-choose-img-btn"');
 const exprDrawerIdx = panelSrc.indexOf('id="dc-expr-fold-btn"');
 const exprGridMatches = panelSrc.match(/data-expr-id="/g) || [];
 if (chooseBtnIdx > -1 && exprDrawerIdx > chooseBtnIdx &&
-    panelSrc.includes('选择图片并裁剪头像（静）') &&
+    panelSrc.includes('>裁剪头像<') &&
+    panelSrc.includes('>一键导入<') &&
     panelSrc.includes('grid-template-columns: repeat(4, minmax(0, 1fr))') &&
     panelSrc.includes('EXPR_DIFF_LIST') &&
     parserSrc.includes("var DEFAULT_EXPRESSION = { id: 'calm', name: '静' }")) {
@@ -162,18 +166,52 @@ if (chooseBtnIdx > -1 && exprDrawerIdx > chooseBtnIdx &&
   process.exit(1);
 }
 
-console.log('13. Checking 表情差分压缩包一键导入（纯原生 ZIP，零依赖）:');
-const zipBtnIdx = panelSrc.indexOf('id="dc-expr-zip-btn"');
-const gridIdx = panelSrc.indexOf('id="dc-expr-grid"');
-if (zipBtnIdx > -1 && gridIdx > zipBtnIdx &&
-    panelSrc.includes('function parseZipEntries') &&
-    panelSrc.includes('function importExpressionsFromZip') &&
-    panelSrc.includes('function matchExprSlotFromZipName') &&
-    panelSrc.includes('DecompressionStream') &&
-    ['静', '喜', '怒', '羞', '忧', '思', '悲', '恐', '惊'].every((n) => panelSrc.includes(`'${n}':`))) {
-  console.log('✓ 表情差分一键导入按钮、纯原生 ZIP 解析与 9 类单字映射校验通过');
+console.log('13. Checking 1:1 九宫格表情差分裁切（替代 ZIP 一键导入）:');
+const gridBtnIdx = panelSrc.indexOf('id="dc-expr-grid-btn"');
+const gridModalIdx = panelSrc.indexOf('id="dc-grid-crop-modal"');
+if (gridBtnIdx > -1 && gridModalIdx > -1 &&
+    panelSrc.includes('function openGridCropper') &&
+    panelSrc.includes('function drawGridCropCanvas') &&
+    panelSrc.includes('function setupGridCropperEvents') &&
+    panelSrc.includes('GRID_CROP_SLOTS') &&
+    !panelSrc.includes('parseZipEntries') &&
+    !panelSrc.includes('importExpressionsFromZip') &&
+    /GRID_CROP_SLOTS = \[\s*\{\s*id:\s*'calm',\s*name:\s*'静'\s*\}/.test(panelSrc)) {
+  console.log('✓ 已替换为 1:1 九宫格裁切（静在第一格，支持缩放/拖拽/格距内缩），ZIP 代码已清空');
 } else {
-  console.error('✗ 表情差分压缩包一键导入校验失败');
+  console.error('✗ 九宫格裁切校验失败或仍有 ZIP 代码残留');
+  process.exit(1);
+}
+
+console.log('14. Checking 统一刷新机制（仅点 🔄 或关闭面板时刷新）:');
+const extSrc = fs.readFileSync('src/extension/index.js', 'utf8');
+const themeHandler = panelSrc.slice(panelSrc.indexOf("var themeBtn ="), panelSrc.indexOf("var refreshBtn ="));
+const fontHandler = panelSrc.slice(panelSrc.indexOf("var fontModeSel ="), panelSrc.indexOf("var renderEnabledChk ="));
+const renderChkHandler = panelSrc.slice(panelSrc.indexOf("var renderEnabledChk ="), panelSrc.indexOf("setupCropperEvents();"));
+if (!themeHandler.includes('triggerRestyle') &&
+    !fontHandler.includes('triggerRestyle') &&
+    !renderChkHandler.includes('triggerRestyle') &&
+    panelSrc.includes('function flushPendingFontUrl') &&
+    /if \(e\.key === 'dc_restyle_trigger'\)/.test(extSrc) &&
+    !extSrc.includes("e.key === 'dc_config_meta'")) {
+  console.log('✓ 主题/全局字体/启用渲染不再即时重绘，统一由 🔄 或关面板触发，且跨标签页不再误重绘');
+} else {
+  console.error('✗ 统一刷新机制校验失败');
+  process.exit(1);
+}
+
+console.log('15. Checking 面板列表标题统一与重开状态同步:');
+const openPanelStart = panelSrc.indexOf('function openPanel()');
+const openPanelBody = panelSrc.slice(openPanelStart, panelSrc.indexOf('\n  function ', openPanelStart + 10));
+if (panelSrc.includes("已配置角色列表（点击可修改）") &&
+    panelSrc.includes("已配置用户列表（点击可修改）") &&
+    !panelSrc.includes('已配置 NPC 角色列表') &&
+    !panelSrc.includes('已配置用户角色列表') &&
+    !panelSrc.includes('已配置列表（点击卡片进入修改）') &&
+    openPanelBody.includes('editCharState.isUserMode = false;')) {
+  console.log('✓ 列表标题已统一为两套文案，且重开面板时重置 isUserMode 防止 Tab 与内容错位');
+} else {
+  console.error('✗ 面板列表标题或重开状态同步校验失败');
   process.exit(1);
 }
 

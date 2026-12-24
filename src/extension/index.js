@@ -15,7 +15,7 @@ const STORAGE_KEY = 'dc_bubble_extension_settings';
 const defaultSettings = {
   enabled: true,
   avatarScale: 100,
-  avatarRadius: '10px',
+  avatarRadius: '25%',
   bubbleOpacity: 0.11,
   dialogueFontSize: 16,
   narrationFontSize: 14,
@@ -899,7 +899,8 @@ jQuery(async () => {
   });
 
   window.addEventListener('storage', (e) => {
-    if (e.key === 'dc_config_meta' || e.key === 'dc_avatars_meta' || e.key === 'dc_restyle_trigger') {
+    // 统一刷新机制：仅响应显式刷新触发（点 🔄 或关闭管理面板），避免另一标签页改滑条时本页跟着重绘
+    if (e.key === 'dc_restyle_trigger') {
       refreshAllMessages();
     }
   });

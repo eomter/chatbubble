@@ -40,7 +40,7 @@ check('extension style 与 src/engine 一致 :', extStyle === style);
 check('extension index 包含管理面板与挂载 :', extIndex.includes('BubbleParser') && extIndex.includes('openBubbleDialogueAdmin') && extIndex.includes('CHARACTER_MESSAGE_RENDERED'));
 
 // ---------- src 内容抽查 ----------
-check('panel 抽屉更名为 📐 布局样式  :', panel.includes('<strong>📐 布局样式</strong>'));
+check('panel 抽屉更名为 布局样式     :', panel.includes('<strong>布局样式</strong>'));
 check('panel 包含三击开关配置项      :', panel.includes('id="dc-triple-click-edit"'));
 check('parser 包含三击提取文本并穿透传递:', parser.includes('targetText') && parser.includes('__dc_triggerMessageEdit'));
 check('panel 包含小铅笔智能定位与滚动计算:', panel.includes('locateAndScrollTextarea') && panel.includes('__dc_textarea_mirror'));

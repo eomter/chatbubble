@@ -6,6 +6,6 @@
   "js": "index.js",
   "css": "style.css",
   "author": "CelestAurora",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "极简剧本风角色对白、心里话独白、音效冲击与三段式信息便签原生渲染扩展"
 }

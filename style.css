@@ -22,7 +22,7 @@
   --n-sys-wash: rgba(255, 255, 255, 0.05); /* 便签底 */
   --n-plate: rgba(255, 255, 255, 0.055);
   --n-page: #17181b;
-  --n-r: 10px;               /* 圆角总控：气泡 / 头像 / 便签共用（面板滑条驱动） */
+  --n-r: 10px;               /* 气泡 / 便签圆角 */
   --n-r-tail: min(3px, var(--n-r));     /* 尾巴角 */
   --n-bar: 2px;              /* 强调条宽度 */
 
@@ -46,6 +46,7 @@
   --cb-color-info: var(--n-ink);
   --cb-narration-align: left;
   --cb-avatar-size: 44px;    /* 头像尺寸总控：100% = 44px，150% = 66px */
+  --cb-avatar-radius: 25%;   /* 头像圆角（0% ~ 50%，独立于气泡/便签的 --n-r） */
 
   display: block !important;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
@@ -120,7 +121,7 @@
 .cb-root .cb-avatar {
   width: 100% !important;
   height: 100% !important;
-  border-radius: var(--n-r) !important;
+  border-radius: var(--cb-avatar-radius, 25%) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;

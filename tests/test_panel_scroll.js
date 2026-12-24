@@ -39,14 +39,11 @@ if (fs.existsSync(assistantArchivePath)) {
 
 // 5. 「其它功能」抽屉：渲染标签 / 忽略标签两个设置项（含说明文案与配置键）
 assert(panelJs.includes("id=\"dc-fold-other-btn\""), '应有独立的「其它功能」抽屉');
-assert(panelJs.includes('🧩 其它功能'), '抽屉标题应为「其它功能」');
+assert(panelJs.includes('其它功能'), '抽屉标题应为「其它功能」');
 assert(panelJs.includes("id=\"dc-fold-other-body\""), '「其它功能」抽屉应有可折叠主体');
 assert(panelJs.includes("id=\"dc-bubble-tags\""), '应有「渲染标签」输入框');
 assert(panelJs.includes("id=\"dc-ignore-tags\""), '应有「忽略标签」输入框');
-assert(panelJs.includes('被这些标签包裹的文字会进行渲染，多个标签用半角逗号分隔，留空则为默认 content。点右上角 🔄 应用'),
-  '「渲染标签」的说明文案应齐全（含半角逗号与默认值提示）');
-assert(panelJs.includes('在渲染标签包裹的正文中，这些标签会忽略、不进入渲染；多个标签用半角逗号分隔。点右上角 🔄 应用'),
-  '「忽略标签」的说明文案应齐全');
+assert(!panelJs.includes('dc-hint'), '面板内小字说明 (.dc-hint) 应已全部移除');
 assert(panelJs.includes("setConfigVal('setting_bubbleTags'") && panelJs.includes("setConfigVal('setting_ignoreTags'"),
   '两个设置项应写入 setting_bubbleTags / setting_ignoreTags');
 

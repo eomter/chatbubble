@@ -720,13 +720,18 @@
     return Math.round(44 * scale / 100) + 'px';
   }
 
-  /** 圆角：面板存的是 px（旧版本存过 "50%" 这类百分号值，超出 0~24px 时回落默认 10px） */
-  function normalizeRadius(v) {
-    var n = parseFloat(v);
-    if (isNaN(n) || String(v).indexOf('%') !== -1) return '10px';
+  /** 头像圆角：面板存百分比（0% ~ 50%，默认 25%）；兼容旧版 px 值（如 "10px"）按 44px 基准换算 */
+  function normalizeAvatarRadius(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '25%';
+    var n = parseFloat(s);
+    if (isNaN(n)) return '25%';
+    if (s.indexOf('px') !== -1) {
+      n = Math.round((n / 44) * 100);
+    }
     if (n < 0) n = 0;
-    if (n > 24) n = 24;
-    return n + 'px';
+    if (n > 50) n = 50;
+    return n + '%';
   }
 
   function applyGlobalStyles(cfg, targetRoot) {
@@ -756,8 +761,8 @@
       if (!cfg) return;
       // 头像缩放：100% = 44px，150% = 66px
       el.style.setProperty('--cb-avatar-size', normalizeAvatarSize(cfg.style_avatarScale));
-      // 圆角总控：气泡 / 头像 / 便签共用（style_avatarRadius 键名保留，兼容旧配置）
-      el.style.setProperty('--n-r', normalizeRadius(cfg.style_avatarRadius));
+      // 头像圆角：0% ~ 50% 独立控制头像（气泡与信息便签保持 --n-r: 10px 不变）
+      el.style.setProperty('--cb-avatar-radius', normalizeAvatarRadius(cfg.style_avatarRadius));
 
       // 字号
       if (cfg.style_dialogueFontSize) el.style.setProperty('--cb-font-dialogue', cfg.style_dialogueFontSize + 'px');

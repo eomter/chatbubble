@@ -1,5 +1,11 @@
 // ==SillyTavern ChatBubble Extension (Auto-generated)==
 
+// 0. 内置默认世界书格式规则与九宫格差分提示词（单一权威来源：src/world_info/）
+if (typeof window !== 'undefined') {
+  window.__CB_DEFAULT_WORLDINFO_PROMPT__ = "【正文格式规范】\n1. 对白：角色名(表情):台词（含语气词）\n2. 内心：角色名(表情)::心里话\n3. 音效：[#拟声词]（# 1~3，表响度/冲击）\n4. 通讯：[发送者(类型):内容]（短信/便签/通话/系统通知）\n5. 旁白：环境与动作正常分段，无前缀\n\n【限制】\n\n· 全员适用，含路人；无名者用“路人”或物种名，名字≤5字。\n· 尖叫、叹息等纯语气词按对白格式输出。\n· 台词内禁用引号与加粗。\n· 全部正文置于 <content> 与 </content> 之间。\n\n【表情】\n\n· 括号内仅可选一字：喜、怒、羞、忧、思、悲、恐、惊、静（无法判断选 静）。\n· 依据当前外在神态判断，非内心情绪或台词语义；允许外在表情与真实心理不一致，可伪装、掩饰、控制表情。\n· 无明显特征选 静。严禁填动作或其它词语。\n  错：角色名(打断):… / 角色名(忐忑不安):…\n  对：角色名(怒):… / 角色名(思):…\n\n【示例】\n<content>\n[#叮咚——]\n门铃声突兀地回荡在昏暗的走廊里。\n雪糕(思):这么晚了，会是谁？\n雪糕(恐)::这脚步声听起来不太对劲……\n[林警官(短信):目标已转移，切勿开门。]\n雪糕(惊):啊啊啊！！\n</content>\n";
+  window.__CB_DEFAULT_EXPR_PROMPT__ = "请严格以参考图中的角色为准，生成一张 1:1 正方形的 3×3 等分九宫格表情差分头像表，共 9 个完全等大的方格，紧贴排列、无多余留白或粗边框。\n\n保持所有 9 格中的角色身份、画风、线稿、上色、发色、发型、瞳色、服装、配饰、光影和镜头景别（胸像/肩部以上正面或微侧头像）完全一致，仅改变面部表情与细微头部角度；背景统一为简洁纯净的纯色（与参考图一致或柔和浅灰白）。\n\n9 格从左到右、从上到下的表情必须严格按以下顺序排列：\n- 第 1 行：静（平静自然、表情克制放松）、喜（开心微笑、眉眼舒展）、怒（生气皱眉、眼神锐利）\n- 第 2 行：羞（害羞脸红、眼神微闪）、忧（担忧蹙眉、神情低落）、思（沉思若有所思、微抿嘴或视线微偏）\n- 第 3 行：悲（悲伤难过、眼眶微湿或嘴角下垂）、恐（恐惧惊惧、瞳孔收缩、神色紧张）、惊（惊讶错愕、睁大双眼、微微张口）\n\n禁止出现：任何文字、数字、表情标签、水印、气泡对话框、多余肢体或道具、粗黑分割线、人物切边/出框。";
+}
+
 // 1. 核心解析与渲染引擎
 (function() {
   'use strict';
@@ -1722,7 +1728,7 @@
       '.dc-p-btn-close:active { transform: scale(0.97) !important; }',
       '.dc-p-tabs { display: flex !important; background: var(--p-bg) !important; border-bottom: 1px solid var(--p-line) !important; padding: 0 12px !important; gap: 4px !important; flex-shrink: 0 !important; overflow-x: auto !important; scrollbar-width: none !important; }',
       '.dc-p-tabs::-webkit-scrollbar { display: none !important; }',
-      '.dc-p-tab-btn { padding: 12px !important; background: none !important; border: none !important; color: var(--p-muted) !important; font-size: 13px !important; font-weight: 600 !important; cursor: pointer !important; border-bottom: 2px solid transparent !important; white-space: nowrap !important; transition: color 0.15s ease !important; }',
+      '.dc-p-tab-btn { flex: 1 1 0 !important; padding: 12px 8px !important; text-align: center !important; background: none !important; border: none !important; color: var(--p-muted) !important; font-size: 13px !important; font-weight: 600 !important; cursor: pointer !important; border-bottom: 2px solid transparent !important; white-space: nowrap !important; transition: color 0.15s ease !important; }',
       '.dc-p-tab-btn:hover { color: var(--p-ink) !important; }',
       '.dc-p-tab-btn.active { color: var(--p-accent) !important; border-bottom-color: var(--p-accent) !important; font-weight: 700 !important; }',
       '.dc-p-content { padding: 16px 12px 24px 16px !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch !important; display: flex !important; flex-direction: column !important; gap: 12px !important; font-size: 13px !important; color: var(--p-ink) !important; flex: 1 1 auto !important; min-height: 0 !important; max-height: calc(85vh - 90px) !important; max-height: calc(85dvh - 90px) !important; box-sizing: border-box !important; scrollbar-width: thin !important; scrollbar-color: var(--p-accent) var(--p-scroll-track) !important; }',
@@ -1825,7 +1831,13 @@
       '.dc-expr-del { position: absolute !important; top: -4px !important; right: 2px !important; width: 16px !important; height: 16px !important; border-radius: 50% !important; background: var(--p-inset) !important; color: var(--p-muted) !important; border: 1px solid var(--p-line-strong) !important; font-size: 11px !important; line-height: 1 !important; display: none; align-items: center !important; justify-content: center !important; cursor: pointer !important; padding: 0 !important; }',
       '.dc-expr-slot.has-img .dc-expr-del { display: flex !important; }',
       '.dc-expr-del:hover { background: var(--p-danger) !important; color: #FFFFFF !important; border-color: var(--p-danger) !important; }',
-      '.dc-default-expr-badge { position: absolute !important; bottom: 0 !important; right: 0 !important; background: rgba(6, 13, 26, 0.80) !important; color: #FFFFFF !important; font-size: 10px !important; font-weight: 700 !important; padding: 1px 4px !important; border-top-left-radius: 4px !important; line-height: 1.2 !important; }'
+      '.dc-default-expr-badge { position: absolute !important; bottom: 0 !important; right: 0 !important; background: rgba(6, 13, 26, 0.80) !important; color: #FFFFFF !important; font-size: 10px !important; font-weight: 700 !important; padding: 1px 4px !important; border-top-left-radius: 4px !important; line-height: 1.2 !important; }',
+      '.dc-rule-drawer-card { padding: 0 !important; gap: 0 !important; flex-shrink: 0 !important; }',
+      '.dc-rule-drawer-inner { overflow: hidden !important; min-height: 0 !important; padding: 0 16px 16px !important; display: flex !important; flex-direction: column !important; gap: 12px !important; transition: padding 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important; }',
+      '.dc-expr-drawer-body.dc-hidden .dc-rule-drawer-inner { padding-top: 0 !important; padding-bottom: 0 !important; }',
+      '.dc-rule-textarea { width: 100% !important; height: 240px !important; min-height: 200px !important; resize: none !important; line-height: 1.6 !important; font-size: 13px !important; padding: 12px !important; margin: 0 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important; overflow-y: auto !important; box-sizing: border-box !important; scrollbar-width: thin !important; scrollbar-color: var(--p-accent) var(--p-scroll-track) !important; }',
+      '.dc-rule-actions { display: flex !important; align-items: center !important; justify-content: flex-end !important; gap: 8px !important; flex-shrink: 0 !important; }',
+      '#dc-rule-reset-btn, #dc-rule-import-btn, #dc-expr-prompt-reset-btn, #dc-expr-prompt-copy-btn { height: 34px !important; padding: 0 16px !important; font-size: 13px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; }',
     ].join('\n');
     doc.head.appendChild(style);
 
@@ -1857,6 +1869,7 @@
       '    <button class="dc-p-tab-btn active" id="dc-tab-btn-npc">角色配置</button>',
       '    <button class="dc-p-tab-btn" id="dc-tab-btn-user">用户配置</button>',
       '    <button class="dc-p-tab-btn" id="dc-tab-btn-global">全局配置</button>',
+      '    <button class="dc-p-tab-btn" id="dc-tab-btn-rules">规则配置</button>',
       '  </div>',
       '  <!-- Tab 1 & 2: 角色 / 用户配置（一级界面） -->',
       '  <div class="dc-p-content" id="dc-content-chars">',
@@ -2046,6 +2059,41 @@
       '      </div>',
       '    </div>',
       '  </div>',
+      '  <!-- Tab 4: 规则配置（世界书规则 + 差分提示词，双抽屉默认收起） -->',
+      '  <div class="dc-p-content dc-hidden" id="dc-content-rules">',
+      '    <!-- 抽屉 1：世界书规则 -->',
+      '    <div class="dc-card dc-rule-drawer-card">',
+      '      <div class="dc-fold-header" id="dc-fold-rule-btn">',
+      '        <strong>世界书规则</strong>',
+      '        <span id="dc-fold-rule-icon" class="dc-muted">▼ 展开</span>',
+      '      </div>',
+      '      <div class="dc-expr-drawer-body dc-hidden" id="dc-fold-rule-body">',
+      '        <div class="dc-rule-drawer-inner">',
+      '          <textarea id="dc-rule-prompt-textarea" class="dc-input dc-rule-textarea" spellcheck="false" placeholder="正在加载内置世界书规则…"></textarea>',
+      '          <div class="dc-rule-actions">',
+      '            <button type="button" class="dc-btn-secondary" id="dc-rule-reset-btn">恢复默认</button>',
+      '            <button type="button" class="dc-btn-primary" id="dc-rule-import-btn">一键导入</button>',
+      '          </div>',
+      '        </div>',
+      '      </div>',
+      '    </div>',
+      '    <!-- 抽屉 2：差分提示词 -->',
+      '    <div class="dc-card dc-rule-drawer-card">',
+      '      <div class="dc-fold-header" id="dc-fold-expr-prompt-btn">',
+      '        <strong>差分提示词</strong>',
+      '        <span id="dc-fold-expr-prompt-icon" class="dc-muted">▼ 展开</span>',
+      '      </div>',
+      '      <div class="dc-expr-drawer-body dc-hidden" id="dc-fold-expr-prompt-body">',
+      '        <div class="dc-rule-drawer-inner">',
+      '          <textarea id="dc-expr-prompt-textarea" class="dc-input dc-rule-textarea" spellcheck="false" placeholder="正在加载内置差分提示词…"></textarea>',
+      '          <div class="dc-rule-actions">',
+      '            <button type="button" class="dc-btn-secondary" id="dc-expr-prompt-reset-btn">恢复默认</button>',
+      '            <button type="button" class="dc-btn-primary" id="dc-expr-prompt-copy-btn">一键复制</button>',
+      '          </div>',
+      '        </div>',
+      '      </div>',
+      '    </div>',
+      '  </div>',
       '</div>',
       '<!-- 二级配置界面（紧凑优雅整合） -->',
       '<div id="dc-sub-modal">',
@@ -2205,16 +2253,25 @@
     var tabNpc = doc.getElementById('dc-tab-btn-npc');
     var tabUser = doc.getElementById('dc-tab-btn-user');
     var tabGlobal = doc.getElementById('dc-tab-btn-global');
+    var tabRules = doc.getElementById('dc-tab-btn-rules');
     var contentChars = doc.getElementById('dc-content-chars');
     var contentGlobal = doc.getElementById('dc-content-global');
+    var contentRules = doc.getElementById('dc-content-rules');
     var openCreateBtnText = doc.getElementById('dc-btn-open-create-text');
 
+    function setActiveTab(activeBtn, activeContent) {
+      [tabNpc, tabUser, tabGlobal, tabRules].forEach(function (b) {
+        if (b) b.classList.remove('active');
+      });
+      [contentChars, contentGlobal, contentRules].forEach(function (c) {
+        if (c) c.classList.add('dc-hidden');
+      });
+      if (activeBtn) activeBtn.classList.add('active');
+      if (activeContent) activeContent.classList.remove('dc-hidden');
+    }
+
     tabNpc.onclick = function () {
-      tabNpc.classList.add('active');
-      tabUser.classList.remove('active');
-      tabGlobal.classList.remove('active');
-      contentChars.classList.remove('dc-hidden');
-      contentGlobal.classList.add('dc-hidden');
+      setActiveTab(tabNpc, contentChars);
       editCharState.isUserMode = false;
       openCreateBtnText.innerText = '添加角色配置';
       doc.getElementById('dc-list-title').innerText = LIST_TITLE_NPC;
@@ -2222,11 +2279,7 @@
     };
 
     tabUser.onclick = function () {
-      tabUser.classList.add('active');
-      tabNpc.classList.remove('active');
-      tabGlobal.classList.remove('active');
-      contentChars.classList.remove('dc-hidden');
-      contentGlobal.classList.add('dc-hidden');
+      setActiveTab(tabUser, contentChars);
       editCharState.isUserMode = true;
       openCreateBtnText.innerText = '添加用户角色';
       doc.getElementById('dc-list-title').innerText = LIST_TITLE_USER;
@@ -2234,13 +2287,163 @@
     };
 
     tabGlobal.onclick = function () {
-      tabGlobal.classList.add('active');
-      tabNpc.classList.remove('active');
-      tabUser.classList.remove('active');
-      contentChars.classList.add('dc-hidden');
-      contentGlobal.classList.remove('dc-hidden');
+      setActiveTab(tabGlobal, contentGlobal);
       loadPanelConfig();
     };
+
+    if (tabRules) {
+      tabRules.onclick = function () {
+        setActiveTab(tabRules, contentRules);
+        loadRulePromptUI();
+        loadExprPromptUI();
+      };
+    }
+
+    var foldRuleBtn = doc.getElementById('dc-fold-rule-btn');
+    var foldRuleBody = doc.getElementById('dc-fold-rule-body');
+    var foldRuleIcon = doc.getElementById('dc-fold-rule-icon');
+    if (foldRuleBtn && foldRuleBody && foldRuleIcon) {
+      foldRuleBtn.onclick = function () {
+        if (foldRuleBody.classList.contains('dc-hidden')) {
+          foldRuleBody.classList.remove('dc-hidden');
+          foldRuleIcon.innerText = '▲ 收起';
+        } else {
+          foldRuleBody.classList.add('dc-hidden');
+          foldRuleIcon.innerText = '▼ 展开';
+        }
+      };
+    }
+
+    var foldExprPromptBtn = doc.getElementById('dc-fold-expr-prompt-btn');
+    var foldExprPromptBody = doc.getElementById('dc-fold-expr-prompt-body');
+    var foldExprPromptIcon = doc.getElementById('dc-fold-expr-prompt-icon');
+    if (foldExprPromptBtn && foldExprPromptBody && foldExprPromptIcon) {
+      foldExprPromptBtn.onclick = function () {
+        if (foldExprPromptBody.classList.contains('dc-hidden')) {
+          foldExprPromptBody.classList.remove('dc-hidden');
+          foldExprPromptIcon.innerText = '▲ 收起';
+        } else {
+          foldExprPromptBody.classList.add('dc-hidden');
+          foldExprPromptIcon.innerText = '▼ 展开';
+        }
+      };
+    }
+
+    var ruleTextarea = doc.getElementById('dc-rule-prompt-textarea');
+    var ruleResetBtn = doc.getElementById('dc-rule-reset-btn');
+    var ruleImportBtn = doc.getElementById('dc-rule-import-btn');
+    var ruleSaveTimer = null;
+
+    if (ruleTextarea) {
+      ruleTextarea.oninput = function () {
+        if (ruleSaveTimer) clearTimeout(ruleSaveTimer);
+        ruleSaveTimer = setTimeout(function () {
+          var def = getDefaultRulePrompt();
+          var cur = ruleTextarea.value;
+          setConfigVal('wi_custom_prompt', cur === def ? '' : cur);
+        }, 300);
+      };
+    }
+
+    if (ruleResetBtn && ruleTextarea) {
+      ruleResetBtn.onclick = function () {
+        var def = getDefaultRulePrompt();
+        ruleTextarea.value = def;
+        setConfigVal('wi_custom_prompt', '');
+        showToast('已恢复默认规则');
+      };
+    }
+
+    if (ruleImportBtn && ruleTextarea) {
+      ruleImportBtn.onclick = function () {
+        var text = ruleTextarea.value.trim();
+        if (!text) {
+          showToast('规则内容为空，无法导入');
+          return;
+        }
+        var def = getDefaultRulePrompt();
+        setConfigVal('wi_custom_prompt', ruleTextarea.value === def ? '' : ruleTextarea.value);
+        if (typeof window.__cb_importWorldInfo !== 'function') {
+          showToast('请在酒馆插件环境中使用一键导入');
+          return;
+        }
+        ruleImportBtn.disabled = true;
+        var origText = ruleImportBtn.innerText;
+        ruleImportBtn.innerText = '正在导入…';
+        window.__cb_importWorldInfo(text, '气泡对话格式').then(function (res) {
+          ruleImportBtn.disabled = false;
+          ruleImportBtn.innerText = origText;
+          if (!res || !res.ok) {
+            showToast('导入失败：' + ((res && res.error) || '未知错误'));
+            return;
+          }
+          var msg = (res.created ? '已创建并导入' : '已更新') + '世界书「' + res.name + '」';
+          if (res.enabledGlobal) msg += '，已全局启用';
+          showToast(msg);
+        }).catch(function (err) {
+          ruleImportBtn.disabled = false;
+          ruleImportBtn.innerText = origText;
+          showToast('导入失败：' + ((err && err.message) || '未知错误'));
+        });
+      };
+    }
+
+    var exprPromptTextarea = doc.getElementById('dc-expr-prompt-textarea');
+    var exprPromptResetBtn = doc.getElementById('dc-expr-prompt-reset-btn');
+    var exprPromptCopyBtn = doc.getElementById('dc-expr-prompt-copy-btn');
+    var exprPromptSaveTimer = null;
+
+    if (exprPromptTextarea) {
+      exprPromptTextarea.oninput = function () {
+        if (exprPromptSaveTimer) clearTimeout(exprPromptSaveTimer);
+        exprPromptSaveTimer = setTimeout(function () {
+          var def = getDefaultExprPrompt();
+          var cur = exprPromptTextarea.value;
+          setConfigVal('expr_custom_prompt', cur === def ? '' : cur);
+        }, 300);
+      };
+    }
+
+    if (exprPromptResetBtn && exprPromptTextarea) {
+      exprPromptResetBtn.onclick = function () {
+        var def = getDefaultExprPrompt();
+        exprPromptTextarea.value = def;
+        setConfigVal('expr_custom_prompt', '');
+        showToast('已恢复默认提示词');
+      };
+    }
+
+    if (exprPromptCopyBtn && exprPromptTextarea) {
+      exprPromptCopyBtn.onclick = function () {
+        var text = exprPromptTextarea.value.trim();
+        if (!text) {
+          showToast('提示词为空，无法复制');
+          return;
+        }
+        function fallbackCopy() {
+          try {
+            exprPromptTextarea.focus();
+            exprPromptTextarea.select();
+            var ok = doc.execCommand('copy');
+            if (window.getSelection) {
+              try { window.getSelection().removeAllRanges(); } catch (e) {}
+            }
+            showToast(ok ? '已复制差分提示词' : '复制失败，请手动复制');
+          } catch (e) {
+            showToast('复制失败，请手动复制');
+          }
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(function () {
+            showToast('已复制差分提示词');
+          }).catch(function () {
+            fallbackCopy();
+          });
+        } else {
+          fallbackCopy();
+        }
+      };
+    }
 
     var subModal = doc.getElementById('dc-sub-modal');
     doc.getElementById('dc-btn-open-create').onclick = function () {
@@ -3402,9 +3605,50 @@
    * 视觉迁移**不在这里**：它在脚本加载时已经跑过了（见文件末尾），绝不能放在这条交互路径上，
    * 否则用户刚改的值会被迁移的写入盖掉（手机端最容易撞上）。
    */
+  function getDefaultRulePrompt() {
+    if (typeof window !== 'undefined' && typeof window.__CB_DEFAULT_WORLDINFO_PROMPT__ === 'string') {
+      return window.__CB_DEFAULT_WORLDINFO_PROMPT__;
+    }
+    return '';
+  }
+
+  function loadRulePromptUI() {
+    var el = doc.getElementById('dc-rule-prompt-textarea');
+    if (!el) return;
+    // 先同步填上内置默认规则，避免异步读库期间空白闪烁
+    var def = getDefaultRulePrompt();
+    if (!el.value && def) el.value = def;
+    getConfigVal('wi_custom_prompt', '').then(function (val) {
+      el.value = (val && String(val).trim()) ? String(val) : def;
+    }).catch(function () {
+      el.value = def;
+    });
+  }
+
+  function getDefaultExprPrompt() {
+    if (typeof window !== 'undefined' && typeof window.__CB_DEFAULT_EXPR_PROMPT__ === 'string') {
+      return window.__CB_DEFAULT_EXPR_PROMPT__;
+    }
+    return '';
+  }
+
+  function loadExprPromptUI() {
+    var el = doc.getElementById('dc-expr-prompt-textarea');
+    if (!el) return;
+    var def = getDefaultExprPrompt();
+    if (!el.value && def) el.value = def;
+    getConfigVal('expr_custom_prompt', '').then(function (val) {
+      el.value = (val && String(val).trim()) ? String(val) : def;
+    }).catch(function () {
+      el.value = def;
+    });
+  }
+
   function loadPanelConfig() {
     try {
       loadGlobalConfigUI();
+      loadRulePromptUI();
+      loadExprPromptUI();
     } catch (e) {
       console.warn('[气泡系统] 面板配置装载异常（已忽略，不影响其它功能）:', e);
     }
@@ -3701,7 +3945,7 @@
  * 并提供酒馆扩展设置面板与顶栏「气泡管理」快捷入口
  */
 
-import { eventSource, event_types } from '../../../../script.js';
+import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { getContext } from '../../../extensions.js';
 
 // 插件命名空间与配置存储 Key
@@ -4572,6 +4816,122 @@ function setupUIEntry() {
   // 10秒后停止轮询，避免常驻开销
   setTimeout(() => clearInterval(checkInterval), 10000);
 }
+
+/**
+ * 内置世界书自动创建 / 更新（供管理面板「规则配置」一键导入调用）
+ * 动态加载 world-info.js，确保兼容 SillyTavern 各版本导出差异而不阻断插件启动。
+ */
+const DEFAULT_WI_BOOK_NAME = '气泡对话格式';
+const DEFAULT_WI_ENTRY_COMMENT = '气泡对话格式';
+
+async function importBubbleWorldInfo(content, bookName) {
+  const targetName = String(bookName || DEFAULT_WI_BOOK_NAME).trim() || DEFAULT_WI_BOOK_NAME;
+  const text = String(content == null ? '' : content).trim();
+  if (!text) {
+    return { ok: false, error: '规则内容为空，无法导入' };
+  }
+
+  let wi = null;
+  try {
+    wi = await import('../../../world-info.js');
+  } catch (e) {
+    return { ok: false, error: '无法加载酒馆世界书模块（请在酒馆环境内使用）' };
+  }
+
+  try {
+    let created = false;
+    let data = null;
+    if (typeof wi.loadWorldInfo === 'function') {
+      try { data = await wi.loadWorldInfo(targetName); } catch (e) {}
+    }
+
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+      if (typeof wi.createNewWorldInfo === 'function') {
+        try {
+          await wi.createNewWorldInfo(targetName, { interactive: false });
+          created = true;
+        } catch (e) {}
+        if (typeof wi.loadWorldInfo === 'function') {
+          try { data = await wi.loadWorldInfo(targetName); } catch (e) {}
+        }
+      }
+      if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+        data = { entries: {} };
+        created = true;
+      }
+    }
+
+    // 复用同名条目（comment === '气泡对话格式'），不覆盖用户自己追加的其它条目
+    let targetUid = null;
+    let maxUid = -1;
+    Object.keys(data.entries).forEach((k) => {
+      const entry = data.entries[k];
+      const num = parseInt(k, 10);
+      if (!isNaN(num) && num > maxUid) maxUid = num;
+      if (entry && entry.comment === DEFAULT_WI_ENTRY_COMMENT) {
+        targetUid = num >= 0 ? num : k;
+      }
+    });
+    if (targetUid === null) {
+      targetUid = maxUid + 1;
+    }
+
+    const uidKey = String(targetUid);
+    data.entries[uidKey] = Object.assign({}, data.entries[uidKey] || {}, {
+      uid: typeof targetUid === 'number' ? targetUid : 0,
+      key: [],
+      keysecondary: [],
+      comment: DEFAULT_WI_ENTRY_COMMENT,
+      content: text,
+      constant: true,
+      selective: true,
+      order: 999,
+      position: 4,
+      depth: 4,
+      role: 0,
+      disable: false,
+      addMemo: true,
+      probability: 100,
+      useProbability: true
+    });
+
+    if (typeof wi.saveWorldInfo !== 'function') {
+      return { ok: false, error: '当前酒馆版本不支持 saveWorldInfo 接口' };
+    }
+    await wi.saveWorldInfo(targetName, data, true);
+
+    if (typeof wi.updateWorldInfoList === 'function') {
+      try { await wi.updateWorldInfoList(); } catch (e) {}
+    }
+
+    // 尝试将世界书加入全局启用列表
+    let enabledGlobal = false;
+    try {
+      if (Array.isArray(wi.selected_world_info)) {
+        if (!wi.selected_world_info.includes(targetName)) {
+          wi.selected_world_info.push(targetName);
+        }
+        enabledGlobal = true;
+        if (typeof jQuery === 'function') {
+          const $sel = jQuery('#world_info');
+          if ($sel.length) {
+            $sel.val(wi.selected_world_info).trigger('change');
+          }
+        }
+        if (typeof saveSettingsDebounced === 'function') {
+          saveSettingsDebounced();
+        }
+      }
+    } catch (e) {}
+
+    return { ok: true, name: targetName, created, enabledGlobal };
+  } catch (e) {
+    console.warn('[ChatBubble] 导入世界书失败:', e);
+    return { ok: false, error: (e && e.message) ? e.message : String(e) };
+  }
+}
+
+window.__cb_importWorldInfo = importBubbleWorldInfo;
 
 /**
  * 插件初始化挂载

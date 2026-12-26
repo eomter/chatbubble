@@ -215,4 +215,33 @@ if (panelSrc.includes("已配置角色列表（点击可修改）") &&
   process.exit(1);
 }
 
+console.log('16. Checking 内置世界书、差分提示词与「规则配置」双抽屉:');
+const buildSrc = fs.readFileSync('build.js', 'utf8');
+const extSrc2 = fs.readFileSync('src/extension/index.js', 'utf8');
+const bundleSrc = fs.readFileSync('index.js', 'utf8');
+if (buildSrc.includes('__CB_DEFAULT_WORLDINFO_PROMPT__') &&
+    buildSrc.includes('__CB_DEFAULT_EXPR_PROMPT__') &&
+    bundleSrc.includes('window.__CB_DEFAULT_WORLDINFO_PROMPT__') &&
+    bundleSrc.includes('window.__CB_DEFAULT_EXPR_PROMPT__') &&
+    extSrc2.includes('async function importBubbleWorldInfo') &&
+    extSrc2.includes('window.__cb_importWorldInfo = importBubbleWorldInfo') &&
+    panelSrc.includes('id="dc-tab-btn-rules"') &&
+    panelSrc.includes('>规则配置<') &&
+    panelSrc.includes('id="dc-fold-rule-btn"') &&
+    panelSrc.includes('class="dc-expr-drawer-body dc-hidden" id="dc-fold-rule-body"') &&
+    panelSrc.includes('id="dc-fold-expr-prompt-btn"') &&
+    panelSrc.includes('class="dc-expr-drawer-body dc-hidden" id="dc-fold-expr-prompt-body"') &&
+    panelSrc.includes('id="dc-rule-prompt-textarea"') &&
+    panelSrc.includes('id="dc-rule-reset-btn"') &&
+    panelSrc.includes('id="dc-rule-import-btn"') &&
+    panelSrc.includes('id="dc-expr-prompt-textarea"') &&
+    panelSrc.includes('id="dc-expr-prompt-reset-btn"') &&
+    panelSrc.includes('id="dc-expr-prompt-copy-btn"') &&
+    panelSrc.includes('>一键复制<')) {
+  console.log('✓ 内置世界书规则与差分提示词已打包进产物，「规则配置」双抽屉（默认收起）校验通过');
+} else {
+  console.error('✗ 内置世界书、差分提示词或「规则配置」双抽屉校验失败');
+  process.exit(1);
+}
+
 console.log('\n🎉 All unification tests passed 100%!');

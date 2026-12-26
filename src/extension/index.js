@@ -4,7 +4,7 @@
  * 并提供酒馆扩展设置面板与顶栏「气泡管理」快捷入口
  */
 
-import { eventSource, event_types } from '../../../../script.js';
+import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { getContext } from '../../../extensions.js';
 
 // 插件命名空间与配置存储 Key
@@ -875,6 +875,122 @@ function setupUIEntry() {
   // 10秒后停止轮询，避免常驻开销
   setTimeout(() => clearInterval(checkInterval), 10000);
 }
+
+/**
+ * 内置世界书自动创建 / 更新（供管理面板「规则配置」一键导入调用）
+ * 动态加载 world-info.js，确保兼容 SillyTavern 各版本导出差异而不阻断插件启动。
+ */
+const DEFAULT_WI_BOOK_NAME = '气泡对话格式';
+const DEFAULT_WI_ENTRY_COMMENT = '气泡对话格式';
+
+async function importBubbleWorldInfo(content, bookName) {
+  const targetName = String(bookName || DEFAULT_WI_BOOK_NAME).trim() || DEFAULT_WI_BOOK_NAME;
+  const text = String(content == null ? '' : content).trim();
+  if (!text) {
+    return { ok: false, error: '规则内容为空，无法导入' };
+  }
+
+  let wi = null;
+  try {
+    wi = await import('../../../world-info.js');
+  } catch (e) {
+    return { ok: false, error: '无法加载酒馆世界书模块（请在酒馆环境内使用）' };
+  }
+
+  try {
+    let created = false;
+    let data = null;
+    if (typeof wi.loadWorldInfo === 'function') {
+      try { data = await wi.loadWorldInfo(targetName); } catch (e) {}
+    }
+
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+      if (typeof wi.createNewWorldInfo === 'function') {
+        try {
+          await wi.createNewWorldInfo(targetName, { interactive: false });
+          created = true;
+        } catch (e) {}
+        if (typeof wi.loadWorldInfo === 'function') {
+          try { data = await wi.loadWorldInfo(targetName); } catch (e) {}
+        }
+      }
+      if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+        data = { entries: {} };
+        created = true;
+      }
+    }
+
+    // 复用同名条目（comment === '气泡对话格式'），不覆盖用户自己追加的其它条目
+    let targetUid = null;
+    let maxUid = -1;
+    Object.keys(data.entries).forEach((k) => {
+      const entry = data.entries[k];
+      const num = parseInt(k, 10);
+      if (!isNaN(num) && num > maxUid) maxUid = num;
+      if (entry && entry.comment === DEFAULT_WI_ENTRY_COMMENT) {
+        targetUid = num >= 0 ? num : k;
+      }
+    });
+    if (targetUid === null) {
+      targetUid = maxUid + 1;
+    }
+
+    const uidKey = String(targetUid);
+    data.entries[uidKey] = Object.assign({}, data.entries[uidKey] || {}, {
+      uid: typeof targetUid === 'number' ? targetUid : 0,
+      key: [],
+      keysecondary: [],
+      comment: DEFAULT_WI_ENTRY_COMMENT,
+      content: text,
+      constant: true,
+      selective: true,
+      order: 999,
+      position: 4,
+      depth: 4,
+      role: 0,
+      disable: false,
+      addMemo: true,
+      probability: 100,
+      useProbability: true
+    });
+
+    if (typeof wi.saveWorldInfo !== 'function') {
+      return { ok: false, error: '当前酒馆版本不支持 saveWorldInfo 接口' };
+    }
+    await wi.saveWorldInfo(targetName, data, true);
+
+    if (typeof wi.updateWorldInfoList === 'function') {
+      try { await wi.updateWorldInfoList(); } catch (e) {}
+    }
+
+    // 尝试将世界书加入全局启用列表
+    let enabledGlobal = false;
+    try {
+      if (Array.isArray(wi.selected_world_info)) {
+        if (!wi.selected_world_info.includes(targetName)) {
+          wi.selected_world_info.push(targetName);
+        }
+        enabledGlobal = true;
+        if (typeof jQuery === 'function') {
+          const $sel = jQuery('#world_info');
+          if ($sel.length) {
+            $sel.val(wi.selected_world_info).trigger('change');
+          }
+        }
+        if (typeof saveSettingsDebounced === 'function') {
+          saveSettingsDebounced();
+        }
+      }
+    } catch (e) {}
+
+    return { ok: true, name: targetName, created, enabledGlobal };
+  } catch (e) {
+    console.warn('[ChatBubble] 导入世界书失败:', e);
+    return { ok: false, error: (e && e.message) ? e.message : String(e) };
+  }
+}
+
+window.__cb_importWorldInfo = importBubbleWorldInfo;
 
 /**
  * 插件初始化挂载

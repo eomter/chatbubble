@@ -43,16 +43,18 @@ fs.writeFileSync(path.join(extDistDir, 'manifest.json'), manifestContent, 'utf8'
 // 2. 复制 style.css
 fs.writeFileSync(path.join(extDistDir, 'style.css'), styleContent, 'utf8');
 
-// 3. 构建独立自包含的 index.js（合并核心 parser 解析引擎、完整管理面板 UI 与插件扩展生命周期）
+// 3. 构建独立自包含的 index.js（合并内置世界书规则、九宫格差分提示词、核心 parser 解析引擎、完整管理面板 UI 与插件扩展生命周期）
+const promptContent = fs.readFileSync(path.join(srcDir, 'world_info', 'prompt.txt'), 'utf8');
+const exprPromptContent = fs.readFileSync(path.join(srcDir, 'world_info', 'expr_prompt.txt'), 'utf8');
 const extIndexSrc = fs.readFileSync(path.join(srcDir, 'extension', 'index.js'), 'utf8');
-const extBundleContent = `// ==SillyTavern ChatBubble Extension (Auto-generated)==\n\n// 1. 核心解析与渲染引擎\n${parserContent}\n\n// 2. 气泡管理面板与头像库系统\n${panelJsContent}\n\n// 3. 插件生命周期、事件钩子与 UI 挂载\n${extIndexSrc}\n`;
+const defaultPromptBootstrap = `// 0. 内置默认世界书格式规则与九宫格差分提示词（单一权威来源：src/world_info/）\nif (typeof window !== 'undefined') {\n  window.__CB_DEFAULT_WORLDINFO_PROMPT__ = ${JSON.stringify(promptContent)};\n  window.__CB_DEFAULT_EXPR_PROMPT__ = ${JSON.stringify(exprPromptContent)};\n}`;
+const extBundleContent = `// ==SillyTavern ChatBubble Extension (Auto-generated)==\n\n${defaultPromptBootstrap}\n\n// 1. 核心解析与渲染引擎\n${parserContent}\n\n// 2. 气泡管理面板与头像库系统\n${panelJsContent}\n\n// 3. 插件生命周期、事件钩子与 UI 挂载\n${extIndexSrc}\n`;
 fs.writeFileSync(path.join(extDistDir, 'index.js'), extBundleContent, 'utf8');
 
 console.log(`  -> 已生成 manifest.json / index.js / style.css 到仓库根目录（= 扩展目录）`);
 
 // 世界书：教 AI 按 <content> 格式输出
 console.log('\n[2/4] 正在打包世界书...');
-const promptContent = fs.readFileSync(path.join(srcDir, 'world_info', 'prompt.txt'), 'utf8');
 
 const worldInfoObj = {
   entries: {

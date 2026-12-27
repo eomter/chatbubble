@@ -472,3 +472,13 @@
   letter-spacing: 0.4px !important;
   color: var(--n-ink-2) !important;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .cb-root *,
+  .cb-root *::before,
+  .cb-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

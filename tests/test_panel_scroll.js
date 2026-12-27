@@ -15,7 +15,7 @@ assert(panelJs.includes('#dc-panel-box') && panelJs.includes('min-height: 0 !imp
 assert(panelJs.includes('#dc-sub-box') && panelJs.includes('min-height: 0 !important;'), 'dc-sub-box 必须包含 min-height: 0 !important;');
 
 assert(panelJs.includes('.dc-p-content {') && panelJs.includes('max-height: calc(85vh - 90px) !important;'), '.dc-p-content 必须具备 max-height 计算约束');
-assert(panelJs.includes('.dc-p-content') && panelJs.includes('overflow-y: auto !important;'), '.dc-p-content 必须具备 overflow-y: auto');
+assert(panelJs.includes('.dc-p-content') && panelJs.includes('overflow-y: scroll !important;') && panelJs.includes('scrollbar-gutter: stable !important;'), '.dc-p-content 必须具备 overflow-y: scroll 与 scrollbar-gutter: stable 防止滚动条挤占内容');
 assert(panelJs.includes('.dc-p-content > *') && panelJs.includes('flex-shrink: 0 !important;'), '.dc-p-content 子项必须设置 flex-shrink: 0 防止被弹性盒压缩');
 
 // 3. 检查自定义滚动条样式 (Webkit + Firefox 标准)

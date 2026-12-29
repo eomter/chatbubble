@@ -472,15 +472,26 @@
       });
   }
 
-  function renderTagChips(hiddenId, boxId, draftId, configKey) {
+  var tagModalState = {
+    hiddenId: '',
+    boxId: '',
+    configKey: ''
+  };
+
+  function renderTagChips(hiddenId, boxId, configKey) {
     var hidden = doc.getElementById(hiddenId);
     var box = doc.getElementById(boxId);
-    var draft = doc.getElementById(draftId);
-    if (!hidden || !box || !draft) return;
-    box.querySelectorAll('.dc-tag-chip').forEach(function (el) { el.remove(); });
+    if (!hidden || !box) return;
+    box.innerHTML = '';
     var tags = parseTagChips(hidden.value);
     hidden.value = tags.join(', ');
-    draft.placeholder = tags.length ? '继续添加' : (configKey === 'setting_bubbleTags' ? '默认 content' : '留空 = 不忽略');
+    if (!tags.length) {
+      var emptySpan = doc.createElement('span');
+      emptySpan.className = 'dc-tag-empty';
+      emptySpan.textContent = (configKey === 'setting_bubbleTags') ? '默认 content' : '留空 = 不忽略';
+      box.appendChild(emptySpan);
+      return;
+    }
     tags.forEach(function (tag) {
       var chip = doc.createElement('span');
       chip.className = 'dc-tag-chip';
@@ -495,66 +506,95 @@
         e.stopPropagation();
         var next = parseTagChips(hidden.value).filter(function (t) { return t.toLowerCase() !== tag.toLowerCase(); });
         hidden.value = next.join(', ');
-        renderTagChips(hiddenId, boxId, draftId, configKey);
+        renderTagChips(hiddenId, boxId, configKey);
         setConfigVal(configKey, hidden.value);
         pulseRefreshBtn();
       };
       chip.appendChild(textSpan);
       chip.appendChild(delBtn);
-      box.insertBefore(chip, draft);
+      box.appendChild(chip);
     });
   }
 
-  function setupTagInput(hiddenId, boxId, draftId, configKey) {
-    var hidden = doc.getElementById(hiddenId);
-    var box = doc.getElementById(boxId);
-    var draft = doc.getElementById(draftId);
-    if (!hidden || !box || !draft) return;
+  function openTagAddModal(hiddenId, boxId, configKey, titleText) {
+    tagModalState.hiddenId = hiddenId;
+    tagModalState.boxId = boxId;
+    tagModalState.configKey = configKey;
+    var modal = doc.getElementById('dc-tag-modal');
+    var titleEl = doc.getElementById('dc-tag-modal-title');
+    var inputEl = doc.getElementById('dc-tag-modal-input');
+    if (!modal || !inputEl) return;
+    if (titleEl) titleEl.textContent = titleText || '添加标签';
+    inputEl.value = '';
+    modal.style.display = 'flex';
+    syncModalDepth();
+    setTimeout(function () {
+      try { inputEl.focus(); } catch (e) {}
+    }, 30);
+  }
 
-    function commitDraft() {
-      var raw = draft.value.trim();
-      if (!raw) {
-        draft.value = '';
-        return;
-      }
-      var merged = parseTagChips(hidden.value + ', ' + raw);
-      var prev = hidden.value;
-      hidden.value = merged.join(', ');
-      draft.value = '';
-      renderTagChips(hiddenId, boxId, draftId, configKey);
-      if (hidden.value !== prev) {
-        setConfigVal(configKey, hidden.value);
-        pulseRefreshBtn();
-      }
+  function setupTagInput(hiddenId, boxId, addBtnId, configKey, modalTitle) {
+    var addBtn = doc.getElementById(addBtnId);
+    if (addBtn) {
+      addBtn.onclick = function () {
+        openTagAddModal(hiddenId, boxId, configKey, modalTitle);
+      };
+    }
+    renderTagChips(hiddenId, boxId, configKey);
+  }
+
+  function setupTagModalEvents() {
+    var modal = doc.getElementById('dc-tag-modal');
+    var inputEl = doc.getElementById('dc-tag-modal-input');
+    var cancelBtn = doc.getElementById('dc-tag-modal-cancel');
+    var confirmBtn = doc.getElementById('dc-tag-modal-confirm');
+    if (!modal || !inputEl || !cancelBtn || !confirmBtn) return;
+
+    function closeModal() {
+      modal.style.display = 'none';
+      syncModalDepth();
     }
 
-    box.onclick = function (e) {
-      if (e.target && e.target.closest && e.target.closest('.dc-tag-chip-del')) return;
-      draft.focus();
+    function submitModal() {
+      var raw = inputEl.value.trim();
+      var toAdd = parseTagChips(raw);
+      if (!toAdd.length) {
+        shakeError(inputEl);
+        inputEl.focus();
+        showToast('请输入标签名称');
+        return;
+      }
+      var hidden = doc.getElementById(tagModalState.hiddenId);
+      if (hidden) {
+        var prev = hidden.value;
+        var merged = parseTagChips(prev + ', ' + toAdd.join(', '));
+        hidden.value = merged.join(', ');
+        renderTagChips(tagModalState.hiddenId, tagModalState.boxId, tagModalState.configKey);
+        if (hidden.value !== prev) {
+          setConfigVal(tagModalState.configKey, hidden.value);
+          pulseRefreshBtn();
+          showToast('已添加标签');
+        } else {
+          showToast('标签已存在');
+        }
+      }
+      closeModal();
+    }
+
+    cancelBtn.onclick = closeModal;
+    confirmBtn.onclick = submitModal;
+    modal.onclick = function (e) {
+      if (e.target === modal) closeModal();
     };
-    draft.onkeydown = function (e) {
-      if (e.key === 'Enter' || e.key === ',' || e.key === '，' || e.key === '、' || e.key === ' ') {
+    inputEl.onkeydown = function (e) {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        commitDraft();
-      } else if (e.key === 'Backspace' && !draft.value) {
-        var cur = parseTagChips(hidden.value);
-        if (!cur.length) return;
-        cur.pop();
-        hidden.value = cur.join(', ');
-        renderTagChips(hiddenId, boxId, draftId, configKey);
-        setConfigVal(configKey, hidden.value);
-        pulseRefreshBtn();
+        submitModal();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
       }
     };
-    draft.oninput = function () {
-      if (/[,，、\s]/.test(draft.value)) {
-        commitDraft();
-      }
-    };
-    draft.onblur = function () {
-      commitDraft();
-    };
-    renderTagChips(hiddenId, boxId, draftId, configKey);
   }
 
   function pulseRefreshBtn() {
@@ -581,10 +621,12 @@
     var subBox = doc.getElementById('dc-sub-box');
     var cropModal = doc.getElementById('dc-crop-modal');
     var gridModal = doc.getElementById('dc-grid-crop-modal');
+    var tagModal = doc.getElementById('dc-tag-modal');
     var subOpen = !!(subModal && subModal.style.display === 'flex');
     var cropOpen = !!((cropModal && cropModal.style.display === 'flex') || (gridModal && gridModal.style.display === 'flex'));
+    var tagOpen = !!(tagModal && tagModal.style.display === 'flex');
     if (panelBox) {
-      if (subOpen || cropOpen) panelBox.classList.add('dc-bg-recessed');
+      if (subOpen || cropOpen || tagOpen) panelBox.classList.add('dc-bg-recessed');
       else panelBox.classList.remove('dc-bg-recessed');
     }
     if (subBox) {
@@ -874,13 +916,17 @@
       '.dc-toggle-btn:focus-within { box-shadow: 0 0 0 2px var(--p-accent-soft) !important; border-color: var(--p-accent) !important; }',
       '.dc-toggle-native { position: absolute !important; opacity: 0 !important; width: 0 !important; height: 0 !important; margin: 0 !important; pointer-events: none !important; }',
       '.dc-field-group { display: flex !important; flex-direction: column !important; gap: 8px !important; }',
-      '.dc-tag-input-box { width: 100% !important; min-height: 38px !important; padding: 5px 8px !important; margin: 0 !important; background: var(--p-inset) !important; border: 1px solid var(--p-line-strong) !important; border-radius: var(--p-r-btn) !important; display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; box-sizing: border-box !important; cursor: text !important; transition: border-color 0.15s ease, box-shadow 0.15s ease !important; }',
-      '.dc-tag-input-box:focus-within { border-color: var(--p-accent) !important; box-shadow: 0 0 0 2px var(--p-accent-soft) !important; }',
+      '.dc-tag-head { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; }',
+      '.dc-tag-add-btn { min-width: 56px !important; height: 28px !important; padding: 0 12px !important; font-size: 12px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; }',
+      '.dc-tag-input-box { width: 100% !important; min-height: 38px !important; padding: 6px 8px !important; margin: 0 !important; background: var(--p-inset) !important; border: 1px solid var(--p-line-strong) !important; border-radius: var(--p-r-btn) !important; display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; box-sizing: border-box !important; }',
+      '.dc-tag-empty { font-size: 12px !important; color: var(--p-muted) !important; opacity: 0.72 !important; line-height: 24px !important; padding: 0 4px !important; }',
       '.dc-tag-chip { display: inline-flex !important; align-items: center !important; gap: 4px !important; height: 26px !important; padding: 0 5px 0 10px !important; border-radius: var(--p-r-card) !important; background: var(--p-chip-bg) !important; border: 1px solid var(--p-line) !important; color: var(--p-ink) !important; font-size: 12px !important; font-weight: 500 !important; line-height: 1 !important; white-space: nowrap !important; box-sizing: border-box !important; }',
       '.dc-tag-chip-del { display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 50% !important; background: transparent !important; color: var(--p-muted) !important; font-size: 13px !important; line-height: 1 !important; cursor: pointer !important; transition: background-color 0.12s ease, color 0.12s ease !important; }',
       '.dc-tag-chip-del:hover { background: var(--p-danger) !important; color: #FFFFFF !important; }',
-      '.dc-tag-draft { flex: 1 1 72px !important; min-width: 60px !important; height: 26px !important; padding: 0 4px !important; margin: 0 !important; border: none !important; outline: none !important; background: transparent !important; box-shadow: none !important; color: var(--p-ink) !important; font-size: 13px !important; line-height: 26px !important; box-sizing: border-box !important; }',
-      '.dc-tag-draft::placeholder { color: var(--p-muted) !important; opacity: 0.72 !important; }',
+      '#dc-tag-modal { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: var(--p-overlay) !important; backdrop-filter: blur(4px) !important; -webkit-backdrop-filter: blur(4px) !important; z-index: 10000001 !important; display: none; align-items: center !important; justify-content: center !important; padding: 16px !important; box-sizing: border-box !important; }',
+      '#dc-tag-modal-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 320px !important; background: var(--p-bg) !important; border-radius: var(--p-r-panel) !important; padding: 16px !important; display: flex !important; flex-direction: column !important; gap: 12px !important; border: 1px solid var(--p-line) !important; box-shadow: var(--p-shadow) !important; box-sizing: border-box !important; color: var(--p-ink) !important; }',
+      '#dc-tag-modal-input { flex: none !important; width: 100% !important; height: 36px !important; }',
+      '#dc-tag-modal-cancel, #dc-tag-modal-confirm { height: 34px !important; padding: 0 16px !important; font-size: 13px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; box-sizing: border-box !important; }',
       '.dc-hsl-wrap { display: flex !important; flex-direction: column !important; gap: 8px !important; background: var(--p-inset) !important; padding: 12px !important; border-radius: var(--p-r-card) !important; border: 1px solid var(--p-line) !important; }',
       '.dc-hsl-row { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 12px !important; color: var(--p-muted) !important; }',
       '.dc-hsl-row span { min-width: 40px !important; }',
@@ -941,7 +987,7 @@
       '.dc-copy-ok-wrap { display: inline-flex !important; align-items: center !important; gap: 5px !important; animation: dc-copy-swap 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important; }',
       '.dc-copy-check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: dc-check-draw 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards !important; }',
       '#dc-expr-fold-status { font-variant-numeric: tabular-nums !important; }',
-      '@media (prefers-reduced-motion: reduce) { #dc-panel-root-wrap *, #dc-panel-root-wrap *::before, #dc-panel-root-wrap *::after, #dc-sub-modal *, #dc-crop-modal *, #dc-grid-crop-modal * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }',
+      '@media (prefers-reduced-motion: reduce) { #dc-panel-root-wrap *, #dc-panel-root-wrap *::before, #dc-panel-root-wrap *::after, #dc-sub-modal *, #dc-crop-modal *, #dc-grid-crop-modal *, #dc-tag-modal * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }',
     ].join('\n');
     doc.head.appendChild(style);
 
@@ -1159,18 +1205,20 @@
       '          </div>',
       '        </div>',
       '        <div class="dc-field-group">',
-      '          <span class="dc-label">渲染标签</span>',
-      '          <input type="hidden" id="dc-bubble-tags" value="content">',
-      '          <div class="dc-tag-input-box" id="dc-bubble-tags-box">',
-      '            <input type="text" class="dc-tag-draft" id="dc-bubble-tags-draft" placeholder="添加标签" spellcheck="false" autocomplete="off">',
+      '          <div class="dc-tag-head">',
+      '            <span class="dc-label">渲染标签</span>',
+      '            <button type="button" class="dc-btn-secondary dc-tag-add-btn" id="dc-bubble-tags-add-btn">添加</button>',
       '          </div>',
+      '          <input type="hidden" id="dc-bubble-tags" value="content">',
+      '          <div class="dc-tag-input-box" id="dc-bubble-tags-box"></div>',
       '        </div>',
       '        <div class="dc-field-group">',
-      '          <span class="dc-label">忽略标签</span>',
-      '          <input type="hidden" id="dc-ignore-tags" value="">',
-      '          <div class="dc-tag-input-box" id="dc-ignore-tags-box">',
-      '            <input type="text" class="dc-tag-draft" id="dc-ignore-tags-draft" placeholder="留空 = 不忽略" spellcheck="false" autocomplete="off">',
+      '          <div class="dc-tag-head">',
+      '            <span class="dc-label">忽略标签</span>',
+      '            <button type="button" class="dc-btn-secondary dc-tag-add-btn" id="dc-ignore-tags-add-btn">添加</button>',
       '          </div>',
+      '          <input type="hidden" id="dc-ignore-tags" value="">',
+      '          <div class="dc-tag-input-box" id="dc-ignore-tags-box"></div>',
       '        </div>',
       '        </div>',
       '      </div>',
@@ -1326,6 +1374,17 @@
       '    <div style="display:flex;justify-content:flex-end;gap:8px;">',
       '      <button type="button" class="dc-btn-secondary" id="dc-grid-crop-cancel">取消</button>',
       '      <button type="button" class="dc-btn-primary" id="dc-grid-crop-confirm" style="font-size:12px;padding:6px 16px;">确认裁切</button>',
+      '    </div>',
+      '  </div>',
+      '</div>',
+      '<!-- 添加标签弹窗 -->',
+      '<div id="dc-tag-modal">',
+      '  <div id="dc-tag-modal-box">',
+      '    <div class="dc-label" id="dc-tag-modal-title">添加标签</div>',
+      '    <input type="text" id="dc-tag-modal-input" class="dc-input" placeholder="输入标签名（多个可用逗号分隔）" spellcheck="false" autocomplete="off">',
+      '    <div style="display:flex;justify-content:flex-end;gap:8px;">',
+      '      <button type="button" class="dc-btn-secondary" id="dc-tag-modal-cancel">取消</button>',
+      '      <button type="button" class="dc-btn-primary" id="dc-tag-modal-confirm">确定</button>',
       '    </div>',
       '  </div>',
       '</div>'
@@ -1837,9 +1896,10 @@
       };
     }
 
-    // 渲染标签 / 忽略标签：胶囊标签输入，底层仍存逗号分隔字符串，实时同步 dc_config_meta
-    setupTagInput('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-draft', 'setting_bubbleTags');
-    setupTagInput('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-draft', 'setting_ignoreTags');
+    // 渲染标签 / 忽略标签：右上角「添加」按钮弹窗添加，彻底避免移动端中文输入法误拆分
+    setupTagInput('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-add-btn', 'setting_bubbleTags', '添加渲染标签');
+    setupTagInput('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-add-btn', 'setting_ignoreTags', '添加忽略标签');
+    setupTagModalEvents();
 
     var foldLayoutBtn = doc.getElementById('dc-fold-layout-btn');
     var foldLayoutBody = doc.getElementById('dc-fold-layout-body');
@@ -2580,7 +2640,7 @@
       var el = doc.getElementById('dc-bubble-tags');
       if (el) {
         el.value = val || '';
-        renderTagChips('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-draft', 'setting_bubbleTags');
+        renderTagChips('dc-bubble-tags', 'dc-bubble-tags-box', 'setting_bubbleTags');
       }
     });
 
@@ -2588,7 +2648,7 @@
       var el = doc.getElementById('dc-ignore-tags');
       if (el) {
         el.value = val || '';
-        renderTagChips('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-draft', 'setting_ignoreTags');
+        renderTagChips('dc-ignore-tags', 'dc-ignore-tags-box', 'setting_ignoreTags');
       }
     });
 
@@ -3083,7 +3143,7 @@
       }
 
       // 忽略输入框、文本域、下拉框、按钮或面板内的点击
-      if (e.target.closest('textarea, input, select, button, .dc-p-modal, #dc-panel-root-wrap, #dc-main-modal, #dc-sub-modal, #dc-crop-modal, #dc-grid-crop-modal')) {
+      if (e.target.closest('textarea, input, select, button, .dc-p-modal, #dc-panel-root-wrap, #dc-main-modal, #dc-sub-modal, #dc-crop-modal, #dc-grid-crop-modal, #dc-tag-modal')) {
         return;
       }
 

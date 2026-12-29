@@ -44,8 +44,11 @@ assert(panelJs.includes("id=\"dc-fold-other-body\""), '「其它功能」抽屉�
 assert(panelJs.includes("id=\"dc-bubble-tags\""), '应有「渲染标签」输入框');
 assert(panelJs.includes("id=\"dc-ignore-tags\""), '应有「忽略标签」输入框');
 assert(!panelJs.includes('dc-hint'), '面板内小字说明 (.dc-hint) 应已全部移除');
-assert(panelJs.includes("setConfigVal('setting_bubbleTags'") && panelJs.includes("setConfigVal('setting_ignoreTags'"),
+assert(
+  (panelJs.includes("setConfigVal('setting_bubbleTags'") || panelJs.includes("setupTagInput('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-draft', 'setting_bubbleTags')")) &&
+  (panelJs.includes("setConfigVal('setting_ignoreTags'") || panelJs.includes("setupTagInput('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-draft', 'setting_ignoreTags')")),
   '两个设置项应写入 setting_bubbleTags / setting_ignoreTags');
+assert(panelJs.includes('.dc-toggle-btn') && panelJs.includes('.dc-tag-chip'), '开关应使用统一圆角切换按钮，标签应使用胶囊样式');
 
 // 6. 三击编辑应搬进「其它功能」抽屉，且排在「渲染标签」之上
 {

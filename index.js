@@ -1573,6 +1573,120 @@ if (typeof window !== 'undefined') {
     } catch (e) {}
   }
 
+  function syncToggleBtn(chk) {
+    if (!chk) return;
+    var label = chk.closest ? chk.closest('.dc-toggle-btn') : chk.parentNode;
+    if (!label) return;
+    var on = !!chk.checked;
+    if (on) label.classList.add('is-on');
+    else label.classList.remove('is-on');
+    var txtEl = label.querySelector('.dc-toggle-text');
+    if (txtEl) {
+      var onText = label.getAttribute('data-on') || '开启';
+      var offText = label.getAttribute('data-off') || '关闭';
+      txtEl.textContent = on ? onText : offText;
+    }
+  }
+
+  function parseTagChips(str) {
+    var seen = {};
+    return String(str === undefined || str === null ? '' : str)
+      .split(/[,，、\s]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) {
+        if (!s) return false;
+        var k = s.toLowerCase();
+        if (seen[k]) return false;
+        seen[k] = true;
+        return true;
+      });
+  }
+
+  function renderTagChips(hiddenId, boxId, draftId, configKey) {
+    var hidden = doc.getElementById(hiddenId);
+    var box = doc.getElementById(boxId);
+    var draft = doc.getElementById(draftId);
+    if (!hidden || !box || !draft) return;
+    box.querySelectorAll('.dc-tag-chip').forEach(function (el) { el.remove(); });
+    var tags = parseTagChips(hidden.value);
+    hidden.value = tags.join(', ');
+    draft.placeholder = tags.length ? '继续添加' : (configKey === 'setting_bubbleTags' ? '默认 content' : '留空 = 不忽略');
+    tags.forEach(function (tag) {
+      var chip = doc.createElement('span');
+      chip.className = 'dc-tag-chip';
+      var textSpan = doc.createElement('span');
+      textSpan.textContent = tag;
+      var delBtn = doc.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'dc-tag-chip-del';
+      delBtn.setAttribute('aria-label', '删除 ' + tag);
+      delBtn.textContent = '×';
+      delBtn.onclick = function (e) {
+        e.stopPropagation();
+        var next = parseTagChips(hidden.value).filter(function (t) { return t.toLowerCase() !== tag.toLowerCase(); });
+        hidden.value = next.join(', ');
+        renderTagChips(hiddenId, boxId, draftId, configKey);
+        setConfigVal(configKey, hidden.value);
+        pulseRefreshBtn();
+      };
+      chip.appendChild(textSpan);
+      chip.appendChild(delBtn);
+      box.insertBefore(chip, draft);
+    });
+  }
+
+  function setupTagInput(hiddenId, boxId, draftId, configKey) {
+    var hidden = doc.getElementById(hiddenId);
+    var box = doc.getElementById(boxId);
+    var draft = doc.getElementById(draftId);
+    if (!hidden || !box || !draft) return;
+
+    function commitDraft() {
+      var raw = draft.value.trim();
+      if (!raw) {
+        draft.value = '';
+        return;
+      }
+      var merged = parseTagChips(hidden.value + ', ' + raw);
+      var prev = hidden.value;
+      hidden.value = merged.join(', ');
+      draft.value = '';
+      renderTagChips(hiddenId, boxId, draftId, configKey);
+      if (hidden.value !== prev) {
+        setConfigVal(configKey, hidden.value);
+        pulseRefreshBtn();
+      }
+    }
+
+    box.onclick = function (e) {
+      if (e.target && e.target.closest && e.target.closest('.dc-tag-chip-del')) return;
+      draft.focus();
+    };
+    draft.onkeydown = function (e) {
+      if (e.key === 'Enter' || e.key === ',' || e.key === '，' || e.key === '、' || e.key === ' ') {
+        e.preventDefault();
+        commitDraft();
+      } else if (e.key === 'Backspace' && !draft.value) {
+        var cur = parseTagChips(hidden.value);
+        if (!cur.length) return;
+        cur.pop();
+        hidden.value = cur.join(', ');
+        renderTagChips(hiddenId, boxId, draftId, configKey);
+        setConfigVal(configKey, hidden.value);
+        pulseRefreshBtn();
+      }
+    };
+    draft.oninput = function () {
+      if (/[,，、\s]/.test(draft.value)) {
+        commitDraft();
+      }
+    };
+    draft.onblur = function () {
+      commitDraft();
+    };
+    renderTagChips(hiddenId, boxId, draftId, configKey);
+  }
+
   function pulseRefreshBtn() {
     var btn = doc.getElementById('dc-refresh-btn');
     if (!btn) return;
@@ -1807,8 +1921,8 @@ if (typeof window !== 'undefined') {
     style.innerHTML = [
       /* Relay 设计规范 · 单一强调色 iris + Base-4 间距圆角（8/10/14）+ 4 档字号（16/14/13/12）
          字体采用系统默认无衬线栈，零额外下载。默认为深色主题，挂 .dc-theme-light 切换至浅色。 */
-      '#dc-panel-root-wrap { --p-overlay: rgba(6, 13, 26, 0.72); --p-bg: #0B0F17; --p-card: #141A26; --p-inset: #0F141F; --p-line: rgba(240, 243, 248, 0.09); --p-line-strong: rgba(240, 243, 248, 0.16); --p-ink: #F0F3F8; --p-muted: #8A94A6; --p-accent: #7B61FF; --p-accent-hover: #6B4FF5; --p-accent-active: #5B3DF5; --p-accent-fg: #FFFFFF; --p-accent-soft: rgba(123, 97, 255, 0.16); --p-btn-bg: #1B2333; --p-btn-hover: #242E42; --p-track: #263042; --p-scroll-track: rgba(240, 243, 248, 0.06); --p-danger: #F2555A; --p-shadow: 0 24px 56px rgba(0, 0, 0, 0.60); --p-r-btn: 8px; --p-r-card: 10px; --p-r-panel: 14px; --p-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: var(--p-overlay) !important; backdrop-filter: blur(6px) !important; -webkit-backdrop-filter: blur(6px) !important; z-index: 9999999 !important; display: none; justify-content: center !important; align-items: center !important; padding: 16px !important; box-sizing: border-box !important; margin: 0 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important; }',
-      '#dc-panel-root-wrap.dc-theme-light { --p-overlay: rgba(6, 13, 26, 0.36); --p-bg: #F8FAFE; --p-card: #ECEFF3; --p-inset: #FFFFFF; --p-line: rgba(6, 13, 26, 0.10); --p-line-strong: rgba(6, 13, 26, 0.18); --p-ink: #060D1A; --p-muted: #515B6C; --p-accent: #5B3DF5; --p-accent-hover: #4A2EE0; --p-accent-active: #3C22C2; --p-accent-fg: #FFFFFF; --p-accent-soft: rgba(91, 61, 245, 0.10); --p-btn-bg: #FFFFFF; --p-btn-hover: #E2E6EC; --p-track: #D4DAE3; --p-scroll-track: rgba(6, 13, 26, 0.06); --p-danger: #DC2626; --p-shadow: 0 20px 48px rgba(6, 13, 26, 0.16); }',
+      '#dc-panel-root-wrap { --p-overlay: rgba(6, 13, 26, 0.72); --p-bg: #0B0F17; --p-card: #141A26; --p-inset: #0F141F; --p-chip-bg: #1E2636; --p-line: rgba(240, 243, 248, 0.09); --p-line-strong: rgba(240, 243, 248, 0.16); --p-ink: #F0F3F8; --p-muted: #8A94A6; --p-accent: #7B61FF; --p-accent-hover: #6B4FF5; --p-accent-active: #5B3DF5; --p-accent-fg: #FFFFFF; --p-accent-soft: rgba(123, 97, 255, 0.16); --p-btn-bg: #1B2333; --p-btn-hover: #242E42; --p-track: #263042; --p-scroll-track: rgba(240, 243, 248, 0.06); --p-danger: #F2555A; --p-shadow: 0 24px 56px rgba(0, 0, 0, 0.60); --p-r-btn: 8px; --p-r-card: 10px; --p-r-panel: 14px; --p-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; background: var(--p-overlay) !important; backdrop-filter: blur(6px) !important; -webkit-backdrop-filter: blur(6px) !important; z-index: 9999999 !important; display: none; justify-content: center !important; align-items: center !important; padding: 16px !important; box-sizing: border-box !important; margin: 0 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important; }',
+      '#dc-panel-root-wrap.dc-theme-light { --p-overlay: rgba(6, 13, 26, 0.36); --p-bg: #F8FAFE; --p-card: #ECEFF3; --p-inset: #FFFFFF; --p-chip-bg: #E5E9F0; --p-line: rgba(6, 13, 26, 0.10); --p-line-strong: rgba(6, 13, 26, 0.18); --p-ink: #060D1A; --p-muted: #515B6C; --p-accent: #5B3DF5; --p-accent-hover: #4A2EE0; --p-accent-active: #3C22C2; --p-accent-fg: #FFFFFF; --p-accent-soft: rgba(91, 61, 245, 0.10); --p-btn-bg: #FFFFFF; --p-btn-hover: #E2E6EC; --p-track: #D4DAE3; --p-scroll-track: rgba(6, 13, 26, 0.06); --p-danger: #DC2626; --p-shadow: 0 20px 48px rgba(6, 13, 26, 0.16); }',
       '#dc-panel-box { position: relative !important; margin: auto !important; width: 100% !important; max-width: 560px !important; height: 640px !important; max-height: 88vh !important; max-height: 88dvh !important; min-height: 0 !important; background: var(--p-bg) !important; border: 1px solid var(--p-line) !important; border-radius: var(--p-r-panel) !important; box-shadow: var(--p-shadow) !important; color: var(--p-ink) !important; display: flex !important; flex-direction: column !important; overflow: hidden !important; box-sizing: border-box !important; transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease !important; transform-origin: center center !important; }',
       '.dc-bg-recessed { transform: scale(0.97) !important; filter: blur(2px) !important; pointer-events: none !important; }',
       '.dc-p-header { padding: 16px !important; background: var(--p-bg) !important; display: flex !important; align-items: center !important; justify-content: space-between !important; border-bottom: 1px solid var(--p-line) !important; flex-shrink: 0 !important; }',
@@ -1882,6 +1996,21 @@ if (typeof window !== 'undefined') {
       '#dc-panel-root-wrap input[type="range"]::-moz-range-thumb { width: 16px !important; height: 16px !important; border-radius: 50% !important; background: var(--p-accent) !important; border: 2px solid var(--p-bg) !important; cursor: pointer !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important; }',
       '#dc-panel-root-wrap input[type="range"]::-moz-range-thumb:hover { background: var(--p-accent-hover) !important; }',
       '#dc-panel-root-wrap input[type="checkbox"] { accent-color: var(--p-accent) !important; }',
+      '.dc-toggle-btn { position: relative !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; min-width: 56px !important; height: 28px !important; padding: 0 12px !important; margin: 0 !important; border-radius: var(--p-r-btn) !important; background: var(--p-btn-bg) !important; border: 1px solid var(--p-line-strong) !important; color: var(--p-muted) !important; font-size: 12px !important; font-weight: 600 !important; line-height: 1 !important; cursor: pointer !important; user-select: none !important; box-sizing: border-box !important; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease !important; }',
+      '.dc-toggle-btn:hover { background: var(--p-btn-hover) !important; color: var(--p-ink) !important; }',
+      '.dc-toggle-btn:active { transform: scale(0.96) !important; }',
+      '.dc-toggle-btn.is-on { background: var(--p-accent) !important; border-color: var(--p-accent) !important; color: var(--p-accent-fg) !important; }',
+      '.dc-toggle-btn.is-on:hover { background: var(--p-accent-hover) !important; border-color: var(--p-accent-hover) !important; color: var(--p-accent-fg) !important; }',
+      '.dc-toggle-btn:focus-within { box-shadow: 0 0 0 2px var(--p-accent-soft) !important; border-color: var(--p-accent) !important; }',
+      '.dc-toggle-native { position: absolute !important; opacity: 0 !important; width: 0 !important; height: 0 !important; margin: 0 !important; pointer-events: none !important; }',
+      '.dc-field-group { display: flex !important; flex-direction: column !important; gap: 8px !important; }',
+      '.dc-tag-input-box { width: 100% !important; min-height: 38px !important; padding: 5px 8px !important; margin: 0 !important; background: var(--p-inset) !important; border: 1px solid var(--p-line-strong) !important; border-radius: var(--p-r-btn) !important; display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; box-sizing: border-box !important; cursor: text !important; transition: border-color 0.15s ease, box-shadow 0.15s ease !important; }',
+      '.dc-tag-input-box:focus-within { border-color: var(--p-accent) !important; box-shadow: 0 0 0 2px var(--p-accent-soft) !important; }',
+      '.dc-tag-chip { display: inline-flex !important; align-items: center !important; gap: 4px !important; height: 26px !important; padding: 0 5px 0 10px !important; border-radius: var(--p-r-card) !important; background: var(--p-chip-bg) !important; border: 1px solid var(--p-line) !important; color: var(--p-ink) !important; font-size: 12px !important; font-weight: 500 !important; line-height: 1 !important; white-space: nowrap !important; box-sizing: border-box !important; }',
+      '.dc-tag-chip-del { display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 16px !important; height: 16px !important; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: 50% !important; background: transparent !important; color: var(--p-muted) !important; font-size: 13px !important; line-height: 1 !important; cursor: pointer !important; transition: background-color 0.12s ease, color 0.12s ease !important; }',
+      '.dc-tag-chip-del:hover { background: var(--p-danger) !important; color: #FFFFFF !important; }',
+      '.dc-tag-draft { flex: 1 1 72px !important; min-width: 60px !important; height: 26px !important; padding: 0 4px !important; margin: 0 !important; border: none !important; outline: none !important; background: transparent !important; box-shadow: none !important; color: var(--p-ink) !important; font-size: 13px !important; line-height: 26px !important; box-sizing: border-box !important; }',
+      '.dc-tag-draft::placeholder { color: var(--p-muted) !important; opacity: 0.72 !important; }',
       '.dc-hsl-wrap { display: flex !important; flex-direction: column !important; gap: 8px !important; background: var(--p-inset) !important; padding: 12px !important; border-radius: var(--p-r-card) !important; border: 1px solid var(--p-line) !important; }',
       '.dc-hsl-row { display: flex !important; align-items: center !important; gap: 8px !important; font-size: 12px !important; color: var(--p-muted) !important; }',
       '.dc-hsl-row span { min-width: 40px !important; }',
@@ -2079,8 +2208,8 @@ if (typeof window !== 'undefined') {
       '        <div class="dc-sub-card">',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
       '            <span class="dc-label">旁白字体</span>',
-      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:var(--p-ink);">',
-      '              <input type="checkbox" id="dc-font-narr-bold" style="cursor:pointer;width:16px;height:16px;"> 加粗',
+      '            <label class="dc-toggle-btn" data-on="加粗" data-off="加粗">',
+      '              <input type="checkbox" id="dc-font-narr-bold" class="dc-toggle-native"><span class="dc-toggle-text">加粗</span>',
       '            </label>',
       '          </div>',
       '          <div class="dc-slider-row">',
@@ -2098,8 +2227,8 @@ if (typeof window !== 'undefined') {
       '        <div class="dc-sub-card">',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
       '            <span class="dc-label">气泡字体</span>',
-      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:var(--p-ink);">',
-      '              <input type="checkbox" id="dc-font-dial-bold" style="cursor:pointer;width:16px;height:16px;"> 加粗',
+      '            <label class="dc-toggle-btn" data-on="加粗" data-off="加粗">',
+      '              <input type="checkbox" id="dc-font-dial-bold" class="dc-toggle-native"><span class="dc-toggle-text">加粗</span>',
       '            </label>',
       '          </div>',
       '          <div class="dc-slider-row">',
@@ -2117,8 +2246,8 @@ if (typeof window !== 'undefined') {
       '        <div class="dc-sub-card">',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
       '            <span class="dc-label">音效信息</span>',
-      '            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px;color:var(--p-ink);">',
-      '              <input type="checkbox" id="dc-font-fx-bold" style="cursor:pointer;width:16px;height:16px;" checked> 加粗',
+      '            <label class="dc-toggle-btn is-on" data-on="加粗" data-off="加粗">',
+      '              <input type="checkbox" id="dc-font-fx-bold" class="dc-toggle-native" checked><span class="dc-toggle-text">加粗</span>',
       '            </label>',
       '          </div>',
       '          <div class="dc-slider-row">',
@@ -2146,26 +2275,32 @@ if (typeof window !== 'undefined') {
       '        <div>',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
       '            <span class="dc-label">三击编辑</span>',
-      '            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--p-ink);">',
-      '              <input type="checkbox" id="dc-triple-click-edit" style="cursor:pointer;width:16px;height:16px;"> 开启',
+      '            <label class="dc-toggle-btn" data-on="开启" data-off="关闭">',
+      '              <input type="checkbox" id="dc-triple-click-edit" class="dc-toggle-native"><span class="dc-toggle-text">关闭</span>',
       '            </label>',
       '          </div>',
       '        </div>',
       '        <div>',
       '          <div style="display:flex;justify-content:space-between;align-items:center;">',
       '            <span class="dc-label">启用渲染</span>',
-      '            <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--p-ink);">',
-      '              <input type="checkbox" id="dc-render-enabled" style="cursor:pointer;width:16px;height:16px;" checked> 开启',
+      '            <label class="dc-toggle-btn is-on" data-on="开启" data-off="关闭">',
+      '              <input type="checkbox" id="dc-render-enabled" class="dc-toggle-native" checked><span class="dc-toggle-text">开启</span>',
       '            </label>',
       '          </div>',
       '        </div>',
-      '        <div>',
+      '        <div class="dc-field-group">',
       '          <span class="dc-label">渲染标签</span>',
-      '          <input type="text" id="dc-bubble-tags" class="dc-input" style="margin-top:8px;width:100%;" placeholder="content">',
+      '          <input type="hidden" id="dc-bubble-tags" value="content">',
+      '          <div class="dc-tag-input-box" id="dc-bubble-tags-box">',
+      '            <input type="text" class="dc-tag-draft" id="dc-bubble-tags-draft" placeholder="添加标签" spellcheck="false" autocomplete="off">',
+      '          </div>',
       '        </div>',
-      '        <div>',
+      '        <div class="dc-field-group">',
       '          <span class="dc-label">忽略标签</span>',
-      '          <input type="text" id="dc-ignore-tags" class="dc-input" style="margin-top:8px;width:100%;" placeholder="留空 = 不忽略">',
+      '          <input type="hidden" id="dc-ignore-tags" value="">',
+      '          <div class="dc-tag-input-box" id="dc-ignore-tags-box">',
+      '            <input type="text" class="dc-tag-draft" id="dc-ignore-tags-draft" placeholder="留空 = 不忽略" spellcheck="false" autocomplete="off">',
+      '          </div>',
       '        </div>',
       '        </div>',
       '      </div>',
@@ -2824,27 +2959,17 @@ if (typeof window !== 'undefined') {
 
     var tripleClickChk = doc.getElementById('dc-triple-click-edit');
     if (tripleClickChk) {
+      syncToggleBtn(tripleClickChk);
       tripleClickChk.onchange = function () {
+        syncToggleBtn(tripleClickChk);
         setConfigVal('setting_tripleClickEdit', tripleClickChk.checked ? 'true' : 'false');
         pulseRefreshBtn();
       };
     }
 
-    // 渲染标签 / 忽略标签：写进 dc_config_meta，插件渲染时实时读取
-    var bubbleTagsInput = doc.getElementById('dc-bubble-tags');
-    if (bubbleTagsInput) {
-      bubbleTagsInput.onchange = function () {
-        setConfigVal('setting_bubbleTags', bubbleTagsInput.value.trim());
-        pulseRefreshBtn();
-      };
-    }
-    var ignoreTagsInput = doc.getElementById('dc-ignore-tags');
-    if (ignoreTagsInput) {
-      ignoreTagsInput.onchange = function () {
-        setConfigVal('setting_ignoreTags', ignoreTagsInput.value.trim());
-        pulseRefreshBtn();
-      };
-    }
+    // 渲染标签 / 忽略标签：胶囊标签输入，底层仍存逗号分隔字符串，实时同步 dc_config_meta
+    setupTagInput('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-draft', 'setting_bubbleTags');
+    setupTagInput('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-draft', 'setting_ignoreTags');
 
     var foldLayoutBtn = doc.getElementById('dc-fold-layout-btn');
     var foldLayoutBody = doc.getElementById('dc-fold-layout-body');
@@ -2893,7 +3018,9 @@ if (typeof window !== 'undefined') {
 
     var narrBoldChk = doc.getElementById('dc-font-narr-bold');
     if (narrBoldChk) {
+      syncToggleBtn(narrBoldChk);
       narrBoldChk.onchange = function () {
+        syncToggleBtn(narrBoldChk);
         setConfigVal('style_narrationBold', narrBoldChk.checked ? 'true' : 'false');
         pulseRefreshBtn();
       };
@@ -2901,7 +3028,9 @@ if (typeof window !== 'undefined') {
 
     var dialBoldChk = doc.getElementById('dc-font-dial-bold');
     if (dialBoldChk) {
+      syncToggleBtn(dialBoldChk);
       dialBoldChk.onchange = function () {
+        syncToggleBtn(dialBoldChk);
         setConfigVal('style_dialogueBold', dialBoldChk.checked ? 'true' : 'false');
         pulseRefreshBtn();
       };
@@ -2937,7 +3066,9 @@ if (typeof window !== 'undefined') {
 
     var fxBoldChk = doc.getElementById('dc-font-fx-bold');
     if (fxBoldChk) {
+      syncToggleBtn(fxBoldChk);
       fxBoldChk.onchange = function () {
+        syncToggleBtn(fxBoldChk);
         var isB = fxBoldChk.checked ? 'true' : 'false';
         setConfigVal('style_fxBold', isB);
         setConfigVal('style_infoBold', isB);
@@ -3041,7 +3172,9 @@ if (typeof window !== 'undefined') {
     /* ---------------- 启用渲染（1.1.4） ---------------- */
     var renderEnabledChk = doc.getElementById('dc-render-enabled');
     if (renderEnabledChk) {
+      syncToggleBtn(renderEnabledChk);
       renderEnabledChk.onchange = function () {
+        syncToggleBtn(renderEnabledChk);
         setConfigVal('setting_renderEnabled', renderEnabledChk.checked ? 'true' : 'false');
         pulseRefreshBtn();
       };
@@ -3541,7 +3674,10 @@ if (typeof window !== 'undefined') {
 
     getConfigVal('setting_tripleClickEdit', 'true').then(function (val) {
       var chk = doc.getElementById('dc-triple-click-edit');
-      if (chk) chk.checked = (val === true || val === 'true');
+      if (chk) {
+        chk.checked = (val === true || val === 'true');
+        syncToggleBtn(chk);
+      }
     });
 
     // 全局字体（1.1.4）：一次性读完三件事再应用，避免三次重注入。
@@ -3564,17 +3700,26 @@ if (typeof window !== 'undefined') {
     // 启用渲染（1.1.4）
     getConfigVal('setting_renderEnabled', 'true').then(function (val) {
       var chk = doc.getElementById('dc-render-enabled');
-      if (chk) chk.checked = (val === true || val === 'true');
+      if (chk) {
+        chk.checked = (val === true || val === 'true');
+        syncToggleBtn(chk);
+      }
     });
 
     getConfigVal('setting_bubbleTags', '').then(function (val) {
       var el = doc.getElementById('dc-bubble-tags');
-      if (el) el.value = val || '';
+      if (el) {
+        el.value = val || '';
+        renderTagChips('dc-bubble-tags', 'dc-bubble-tags-box', 'dc-bubble-tags-draft', 'setting_bubbleTags');
+      }
     });
 
     getConfigVal('setting_ignoreTags', '').then(function (val) {
       var el = doc.getElementById('dc-ignore-tags');
-      if (el) el.value = val || '';
+      if (el) {
+        el.value = val || '';
+        renderTagChips('dc-ignore-tags', 'dc-ignore-tags-box', 'dc-ignore-tags-draft', 'setting_ignoreTags');
+      }
     });
 
     getConfigVal('style_narrationFontSize', '14').then(function (val) {
@@ -3621,17 +3766,26 @@ if (typeof window !== 'undefined') {
 
     getConfigVal('style_narrationBold', 'false').then(function (val) {
       var chk = doc.getElementById('dc-font-narr-bold');
-      if (chk) chk.checked = (val === 'true' || val === true);
+      if (chk) {
+        chk.checked = (val === 'true' || val === true);
+        syncToggleBtn(chk);
+      }
     });
 
     getConfigVal('style_dialogueBold', 'false').then(function (val) {
       var chk = doc.getElementById('dc-font-dial-bold');
-      if (chk) chk.checked = (val === 'true' || val === true);
+      if (chk) {
+        chk.checked = (val === 'true' || val === true);
+        syncToggleBtn(chk);
+      }
     });
 
     getConfigVal('style_fxBold', 'true').then(function (val) {
       var chk = doc.getElementById('dc-font-fx-bold');
-      if (chk) chk.checked = (val === 'true' || val === true);
+      if (chk) {
+        chk.checked = (val === 'true' || val === true);
+        syncToggleBtn(chk);
+      }
     });
   }
 
